@@ -156,7 +156,7 @@ export function Layout({ children }) {
           <footer className="py-6 text-center text-xs hw-text-muted">
             <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
               <span>Hidden WUBian — Campus Students Only</span>
-              <div className="flex items-center gap-4">
+              <div className="flex flex-wrap items-center justify-center gap-4">
                 <Link to="/about" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   About
                 </Link>
@@ -165,6 +165,14 @@ export function Layout({ children }) {
                 </Link>
                 <Link to="/privacy" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   Privacy Policy
+                </Link>
+                <Link
+                  to="/archive"
+                  rel="nofollow"
+                  className="text-[11px] opacity-55 underline-offset-4 transition-opacity hover:opacity-90 hover:underline"
+                  style={{ color: 'inherit' }}
+                >
+                  Archive
                 </Link>
               </div>
             </div>

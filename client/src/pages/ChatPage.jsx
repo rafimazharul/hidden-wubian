@@ -106,11 +106,11 @@ export function ChatPage() {
     };
   }, []);
 
-  // Close open reaction picker when tapping outside
+  // Close open reaction picker when tapping outside both the toolbar and bubbles
   useEffect(() => {
     if (!openPickerMsgId) return undefined;
     const handlePointerDown = (e) => {
-      if (!e.target.closest('[role="toolbar"]')) {
+      if (!e.target.closest('[role="toolbar"]') && !e.target.closest('[data-msg-bubble="true"]')) {
         setOpenPickerMsgId(null);
       }
     };
@@ -716,7 +716,7 @@ export function ChatPage() {
 
             {messages.length === 0 && phase === 'chatting' && (
               <div className="py-10 text-center text-xs hw-text-muted">
-                Say hi! Swipe any message sideways to reply, or long-press to react.
+                Say hi! Swipe any message sideways to reply, or tap a message to react.
               </div>
             )}
 
@@ -851,7 +851,7 @@ export function ChatPage() {
               </div>
 
               <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] hw-text-muted">
-                <span>Swipe to reply · Long-press to react</span>
+                <span>Swipe to reply · Tap a message to react</span>
                 <span>
                   {draft.length}/{MAX_MESSAGE_LENGTH}
                 </span>

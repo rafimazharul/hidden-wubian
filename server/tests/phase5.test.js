@@ -7,6 +7,7 @@ import { connectDatabase, disconnectDatabase } from '../src/db/connect.js';
 import {
   AdminAuditLog,
   AnonUser,
+  Block,
   Report,
   ReportEvidence,
   SiteConfig,
@@ -78,6 +79,7 @@ test('All protected admin endpoints return 401 without authentication', async ()
     ['get', '/api/admin/analytics'],
     ['get', '/api/admin/reports'],
     ['get', '/api/admin/users/banned'],
+    ['get', '/api/admin/blocks'],
     ['get', '/api/admin/audit-logs'],
     ['put', '/api/admin/config/announcement'],
     ['put', '/api/admin/config/maintenance'],
@@ -200,6 +202,24 @@ test(
         .send({});
       assert.equal(unbanRes.status, 200);
 
+      // 5b. List and remove user-to-user Block from admin dashboard (with CSRF check)
+      const testBlock = await Block.create({
+        blockerId: 'reporter_test_id',
+        blockedId: testAnonId,
+      });
+      const blocksListRes = await agent.get('/api/admin/blocks');
+      assert.equal(blocksListRes.status, 200);
+      assert.ok(blocksListRes.body.blocks.some((b) => b.id === String(testBlock._id)));
+
+      const unblockNoCsrf = await agent.delete(`/api/admin/blocks/${testBlock._id}`);
+      assert.equal(unblockNoCsrf.status, 403);
+
+      const unblockOk = await agent
+        .delete(`/api/admin/blocks/${testBlock._id}`)
+        .set('x-csrf-token', csrf);
+      assert.equal(unblockOk.status, 200);
+      assert.equal(Boolean(await Block.exists({ _id: testBlock._id })), false);
+
       // 6. Update Campus Gate question & answer (stores bcrypt hash only)
       const gateRes = await agent
         .put('/api/admin/config/campus-gate')
@@ -222,6 +242,7 @@ test(
       const auditRes = await agent.get('/api/admin/audit-logs');
       assert.equal(auditRes.status, 200);
       assert.ok(auditRes.body.logs.some((l) => l.action === 'BAN_USER'));
+      assert.ok(auditRes.body.logs.some((l) => l.action === 'UNBLOCK_PAIR'));
       assert.ok(auditRes.body.logs.some((l) => l.action === 'UPDATE_MODERATION_WORDS'));
 
       // 9. Logout invalidates session
@@ -255,6 +276,7 @@ test(
         await ReportEvidence.deleteOne({ reportId: createdReportId });
         await Report.deleteOne({ _id: createdReportId });
       }
+      await Block.deleteMany({ blockedId: testAnonId });
       await AnonUser.deleteOne({ anonId: testAnonId });
       await AdminAuditLog.deleteMany({ createdAt: { $gte: auditStart } });
       await disconnectDatabase();

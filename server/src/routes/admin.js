@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   AdminAuditLog,
   AnonUser,
+  Block,
   DailyStats,
   Friendship,
   PeriodStats,
@@ -158,6 +159,7 @@ export function createAdminRouter({
         openReports,
         totalReports,
         bannedUsersCount,
+        blocksCount,
         siteConfig,
       ] = await Promise.all([
         DailyStats.findOne({ date: todayKey }).lean(),
@@ -168,6 +170,7 @@ export function createAdminRouter({
         Report.countDocuments({ status: 'open' }),
         Report.countDocuments({}),
         AnonUser.countDocuments({ banned: true }),
+        Block.countDocuments({}),
         SiteConfig.findById('global')
           .select('campusQuestion maintenanceMode maintenanceMessage announcement blockedWords -_id')
           .lean(),
@@ -181,6 +184,7 @@ export function createAdminRouter({
         openReports,
         totalReports,
         bannedUsersCount,
+        blocksCount,
         config: {
           campusQuestion: siteConfig?.campusQuestion || '',
           maintenanceMode: Boolean(siteConfig?.maintenanceMode),
@@ -454,6 +458,48 @@ export function createAdminRouter({
 
       await writeAudit('UNBAN_USER', anonId, 'User unbanned and strikes reset');
       return res.json({ ok: true, banned: false, anonId });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // List user-to-user blocks so admin can inspect and unblock pairs if needed
+  router.get('/blocks', async (_req, res, next) => {
+    try {
+      const blocks = await Block.find({}).sort({ createdAt: -1 }).limit(100).lean();
+      return res.json({
+        blocks: blocks.map((b) => ({
+          id: String(b._id),
+          blockerId: b.blockerId,
+          blockedId: b.blockedId,
+          createdAt: b.createdAt,
+        })),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Remove a user-to-user block so the two users can be matched again
+  router.delete('/blocks/:blockId', async (req, res, next) => {
+    try {
+      const { blockId } = req.params;
+      if (!mongoose.isValidObjectId(blockId)) {
+        return res.status(400).json({ error: 'Invalid block ID.' });
+      }
+
+      const deleted = await Block.findByIdAndDelete(blockId).lean();
+      if (!deleted) {
+        return res.status(404).json({ error: 'Block record not found.' });
+      }
+
+      await writeAudit(
+        'UNBLOCK_PAIR',
+        String(deleted._id),
+        `Removed block between ${deleted.blockerId} and ${deleted.blockedId}`
+      );
+
+      return res.json({ ok: true, removed: true, id: String(deleted._id) });
     } catch (err) {
       return next(err);
     }

@@ -6,8 +6,7 @@ export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'
 const SWIPE_LOCK_PX = 8;
 const SWIPE_MAX_PX = 56;
 const SWIPE_TRIGGER_PX = 40;
-const LONG_PRESS_MS = 430;
-const LONG_PRESS_CANCEL_PX = 10;
+const TAP_MAX_MOVE_PX = 10;
 
 function formatTime(iso) {
   try {
@@ -20,7 +19,7 @@ function formatTime(iso) {
 /**
  * Single message bubble row with:
  * - Horizontal swipe-to-reply (never triggered by vertical scrolling)
- * - Touch long-press reaction picker (❤️ 😂 😮 😢 😡 👍)
+ * - Simple single tap on message bubble to open reaction picker (❤️ 😂 😮 😢 😡 👍)
  * - Desktop hover / keyboard-focus Reply & React buttons
  * - Clickable quoted reply preview that scrolls to the original message
  * - NO backdrop-filter on individual message bubbles (60fps mobile performance)
@@ -45,42 +44,41 @@ export function ChatMessageRow({
     active: false,
     startX: 0,
     startY: 0,
+    movedBeyondTap: false,
     axis: null, // 'horizontal' | 'vertical' | null
     offset: 0,
-    longPressTimer: null,
+    handledTouchTapAt: 0,
   });
 
   useEffect(() => {
     const g = gestureRef.current;
     return () => {
-      if (g.longPressTimer) clearTimeout(g.longPressTimer);
+      g.active = false;
     };
   }, []);
 
-  function clearLongPress() {
-    if (gestureRef.current.longPressTimer) {
-      clearTimeout(gestureRef.current.longPressTimer);
-      gestureRef.current.longPressTimer = null;
+  function togglePicker() {
+    if (disabled) return;
+    if (pickerOpen) {
+      onClosePicker();
+    } else {
+      onOpenPicker(msg.id);
     }
   }
 
   function handleTouchStart(e) {
     if (disabled || e.touches.length !== 1) return;
+    // Do not hijack taps on the quoted reply button inside the bubble
+    if (e.target.closest('button')) return;
+
     const t = e.touches[0];
     const g = gestureRef.current;
     g.active = true;
     g.startX = t.clientX;
     g.startY = t.clientY;
+    g.movedBeyondTap = false;
     g.axis = null;
     g.offset = 0;
-
-    clearLongPress();
-    g.longPressTimer = setTimeout(() => {
-      g.longPressTimer = null;
-      if (g.active && g.axis === null) {
-        onOpenPicker(msg.id);
-      }
-    }, LONG_PRESS_MS);
   }
 
   function handleTouchMove(e) {
@@ -93,8 +91,8 @@ export function ChatMessageRow({
     const absX = Math.abs(dx);
     const absY = Math.abs(dy);
 
-    if (absX > LONG_PRESS_CANCEL_PX || absY > LONG_PRESS_CANCEL_PX) {
-      clearLongPress();
+    if (absX > TAP_MAX_MOVE_PX || absY > TAP_MAX_MOVE_PX) {
+      g.movedBeyondTap = true;
     }
 
     if (g.axis === null) {
@@ -109,7 +107,6 @@ export function ChatMessageRow({
     }
 
     if (g.axis === 'horizontal') {
-      // Partner bubbles swipe right (positive); own bubbles swipe left (negative) or right gently
       let clamped = 0;
       if (isMe) {
         clamped = dx < 0 ? Math.max(-SWIPE_MAX_PX, dx) : Math.min(SWIPE_MAX_PX, dx);
@@ -122,20 +119,34 @@ export function ChatMessageRow({
   }
 
   function handleTouchEnd() {
-    clearLongPress();
     const g = gestureRef.current;
     if (!g.active) return;
 
-    const triggered = g.axis === 'horizontal' && Math.abs(g.offset) >= SWIPE_TRIGGER_PX;
+    const wasCleanTap = !g.movedBeyondTap && g.axis === null;
+    const triggeredSwipe = g.axis === 'horizontal' && Math.abs(g.offset) >= SWIPE_TRIGGER_PX;
+
     g.active = false;
     g.axis = null;
     g.offset = 0;
     setIsSwiping(false);
     setSwipeOffset(0);
 
-    if (triggered && !disabled) {
+    if (triggeredSwipe && !disabled) {
       onReply(msg);
+    } else if (wasCleanTap && !disabled) {
+      g.handledTouchTapAt = Date.now();
+      togglePicker();
     }
+  }
+
+  function handleBubbleClick(e) {
+    if (disabled) return;
+    if (e.target.closest('button')) return;
+    // Avoid double-toggling right after a touch tap on mobile browsers
+    if (Date.now() - gestureRef.current.handledTouchTapAt < 450) return;
+    // Avoid opening picker if the user is selecting/copying text on desktop
+    if (window.getSelection && window.getSelection().toString().length > 0) return;
+    togglePicker();
   }
 
   const swipeProgress = Math.min(1, Math.abs(swipeOffset) / SWIPE_TRIGGER_PX);
@@ -164,7 +175,8 @@ export function ChatMessageRow({
               <button
                 key={emoji}
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   onReact(msg.id, emoji);
                   onClosePicker();
                 }}
@@ -204,18 +216,20 @@ export function ChatMessageRow({
           </span>
         )}
 
-        {/* Solid unblurred message bubble with GPU transform-only swipe */}
+        {/* Solid unblurred message bubble with tap-to-react & GPU transform-only swipe */}
         <div
+          data-msg-bubble="true"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
+          onClick={handleBubbleClick}
           style={{
             transform: swipeOffset !== 0 ? `translateX(${swipeOffset}px)` : undefined,
             transition: isSwiping ? 'none' : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
             touchAction: 'pan-y',
           }}
-          className={`relative min-w-0 select-text rounded-[22px] px-3.5 py-2.5 text-sm leading-relaxed ${
+          className={`relative min-w-0 cursor-pointer rounded-[22px] px-3.5 py-2.5 text-sm leading-relaxed ${
             isMe ? 'hw-bubble-me rounded-br-md' : 'hw-bubble-partner rounded-bl-md'
           }`}
         >
@@ -223,7 +237,10 @@ export function ChatMessageRow({
           {msg.replyTo && (
             <button
               type="button"
-              onClick={() => onScrollToMessage(msg.replyTo.id)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onScrollToMessage(msg.replyTo.id);
+              }}
               className="mb-2 block w-full cursor-pointer rounded-xl border-l-3 px-2.5 py-1.5 text-left text-xs transition-opacity hover:opacity-85"
               style={
                 isMe
@@ -254,7 +271,10 @@ export function ChatMessageRow({
           <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
             <button
               type="button"
-              onClick={() => (pickerOpen ? onClosePicker() : onOpenPicker(msg.id))}
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePicker();
+              }}
               aria-label="React to message"
               title="React"
               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full hw-surface-muted hw-text-muted transition-opacity hover:opacity-90"
@@ -263,7 +283,10 @@ export function ChatMessageRow({
             </button>
             <button
               type="button"
-              onClick={() => onReply(msg)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onReply(msg);
+              }}
               aria-label="Reply to message"
               title="Reply"
               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full hw-surface-muted hw-text-muted transition-opacity hover:opacity-90"
@@ -290,7 +313,7 @@ export function ChatMessageRow({
               aria-label={
                 r.byMe
                   ? `Remove your ${r.emoji} reaction`
-                  : `React with ${r.emoji}`
+                  : `React with ${emojiLabel(r.emoji)}`
               }
               aria-pressed={r.byMe}
               className="inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition-transform active:scale-95 disabled:cursor-default"
@@ -312,4 +335,8 @@ export function ChatMessageRow({
       </span>
     </div>
   );
+}
+
+function emojiLabel(emoji) {
+  return emoji;
 }

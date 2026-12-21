@@ -18,7 +18,7 @@ import { AnalyticsTrendChart } from '../components/AnalyticsTrendChart.jsx';
 const TABS = [
   { id: 'overview', label: 'Overview & Traffic', icon: BarChart3 },
   { id: 'reports', label: 'Reports', icon: ShieldAlert },
-  { id: 'bans', label: 'Bans', icon: Ban },
+  { id: 'bans', label: 'Bans & Blocks', icon: Ban },
   { id: 'controls', label: 'Site & Moderation', icon: Settings },
   { id: 'audit', label: 'Audit Log', icon: ScrollText },
 ];
@@ -53,6 +53,7 @@ export function AdminDashboardPage() {
   const [reportFilter, setReportFilter] = useState('open');
   const [evidenceModal, setEvidenceModal] = useState(null);
   const [bannedUsers, setBannedUsers] = useState([]);
+  const [userBlocks, setUserBlocks] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
 
   // Controlled form state for Site & Moderation Controls
@@ -101,11 +102,12 @@ export function AdminDashboardPage() {
     async (statusFilter = reportFilter) => {
       setRefreshing(true);
       try {
-        const [ov, an, rep, ban, aud] = await Promise.all([
+        const [ov, an, rep, ban, blk, aud] = await Promise.all([
           adminFetch('/api/admin/overview'),
           adminFetch('/api/admin/analytics'),
           adminFetch(`/api/admin/reports?status=${encodeURIComponent(statusFilter)}`),
           adminFetch('/api/admin/users/banned'),
+          adminFetch('/api/admin/blocks'),
           adminFetch('/api/admin/audit-logs'),
         ]);
 
@@ -122,6 +124,7 @@ export function AdminDashboardPage() {
         if (an.ok) setAnalytics(an.data);
         if (rep.ok) setReports(rep.data.reports || []);
         if (ban.ok) setBannedUsers(ban.data.users || []);
+        if (blk.ok) setUserBlocks(blk.data.blocks || []);
         if (aud.ok) setAuditLogs(aud.data.logs || []);
       } finally {
         setRefreshing(false);
@@ -215,6 +218,18 @@ export function AdminDashboardPage() {
       await loadAll();
     } else {
       flash('error', res.data?.error || 'Could not unban user.');
+    }
+  }
+
+  async function handleRemoveBlock(blockId) {
+    const res = await adminFetch(`/api/admin/blocks/${encodeURIComponent(blockId)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      flash('ok', 'Block removed — those two users can be matched again.');
+      await loadAll();
+    } else {
+      flash('error', res.data?.error || 'Could not remove block.');
     }
   }
 
@@ -629,6 +644,46 @@ export function AdminDashboardPage() {
                       className="hw-btn-primary min-h-9 cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold"
                     >
                       Unban
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="hw-glass rounded-3xl p-5 sm:p-6 space-y-3">
+            <div>
+              <h2 className="text-base font-bold">User-to-User Blocks ({userBlocks.length})</h2>
+              <p className="text-xs hw-text-muted">
+                Unblocking a pair removes their block record so they can be matched again.
+              </p>
+            </div>
+            {userBlocks.length === 0 ? (
+              <p className="text-sm hw-text-muted">No active user-to-user blocks.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {userBlocks.map((b) => (
+                  <div
+                    key={b.id}
+                    className="hw-surface-muted flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-mono">
+                        <span className="hw-text-muted">Blocker:</span>{' '}
+                        <strong>{b.blockerId}</strong>
+                      </div>
+                      <div className="font-mono">
+                        <span className="hw-text-muted">Blocked:</span>{' '}
+                        <strong>{b.blockedId}</strong>
+                      </div>
+                      <div className="text-[11px] hw-text-muted">{formatDateTime(b.createdAt)}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveBlock(b.id)}
+                      className="hw-btn-primary min-h-9 cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold"
+                    >
+                      Unblock
                     </button>
                   </div>
                 ))}
