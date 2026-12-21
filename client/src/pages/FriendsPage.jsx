@@ -1,0 +1,380 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Users,
+  MessageSquareText,
+  UserMinus,
+  ShieldBan,
+  Info,
+  Clock,
+  Check,
+  X,
+  AlertCircle,
+  Loader2,
+} from 'lucide-react';
+import { useSession } from '../context/SessionContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
+import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+
+export function FriendsPage() {
+  const { session } = useSession();
+  const {
+    socketConnected,
+    phase,
+    chatMeta,
+    friends,
+    friendsLoading,
+    incomingInvites,
+    outgoingInvites,
+    inviteNotice,
+    setInviteNotice,
+    refreshFriends,
+    emitWithAck,
+  } = useSocket();
+  const navigate = useNavigate();
+
+  const [actionError, setActionError] = useState('');
+  const [busyId, setBusyId] = useState(null);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const prevPhaseRef = useRef(phase);
+
+  useEffect(() => {
+    if (!session.loading && !session.gateVerified && !session.banned && !session.maintenanceMode) {
+      navigate('/gate', { replace: true });
+    }
+  }, [session.loading, session.gateVerified, session.banned, session.maintenanceMode, navigate]);
+
+  useEffect(() => {
+    if (session.gateVerified) {
+      void refreshFriends();
+    }
+  }, [session.gateVerified, refreshFriends]);
+
+  useEffect(() => {
+    const prev = prevPhaseRef.current;
+    prevPhaseRef.current = phase;
+    if (prev !== 'chatting' && phase === 'chatting' && chatMeta?.type === 'friend') {
+      navigate('/chat');
+    }
+  }, [phase, chatMeta?.type, navigate]);
+
+  async function handleInvite(friendshipId) {
+    setActionError('');
+    setInviteNotice('');
+    setBusyId(friendshipId);
+    const res = await emitWithAck('friend:invite', { friendshipId });
+    setBusyId(null);
+    if (!res.ok) {
+      setActionError(res.error || 'Could not send chat invite.');
+    }
+  }
+
+  async function handleRespondInvite(inviteId, accept) {
+    setActionError('');
+    setInviteNotice('');
+    const res = await emitWithAck('friend:invite_respond', { inviteId, accept });
+    if (!res.ok) {
+      setActionError(res.error || 'Could not respond to invite.');
+    } else if (accept) {
+      navigate('/chat');
+    }
+  }
+
+  async function handleCancelInvite(inviteId) {
+    setActionError('');
+    await emitWithAck('friend:invite_cancel', { inviteId });
+  }
+
+  async function handleRemoveFriend(friendshipId) {
+    setActionError('');
+    setBusyId(friendshipId);
+    try {
+      const res = await fetch(`/api/friends/${friendshipId}/remove`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data?.error || 'Could not remove friend.');
+        return;
+      }
+      await refreshFriends();
+    } catch {
+      setActionError('Network error while removing friend.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleBlockFriend(friendshipId) {
+    setActionError('');
+    setBusyId(friendshipId);
+    try {
+      const res = await fetch(`/api/friends/${friendshipId}/block`, {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data?.error || 'Could not block user.');
+        return;
+      }
+      await refreshFriends();
+      setBlockDialogOpen(true);
+    } catch {
+      setActionError('Network error while blocking user.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  if (session.loading) {
+    return (
+      <div className="hw-glass rounded-[28px] p-8 text-center">
+        <Loader2 size={24} className="mx-auto animate-spin" style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+        <p className="mt-3 text-sm hw-text-muted">Loading friends...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Friends</h1>
+          <p className="mt-1 text-sm hw-text-muted">
+            Chat again when both of you are online. Friend chat history is never stored.
+          </p>
+        </div>
+        <Link
+          to="/chat"
+          className="hw-btn-primary inline-flex min-h-11 items-center gap-2 rounded-full px-5 py-2 text-sm font-bold no-underline"
+        >
+          <MessageSquareText size={16} aria-hidden="true" />
+          Go to Chat
+        </Link>
+      </div>
+
+      {phase === 'chatting' && (
+        <div className="hw-glass flex flex-wrap items-center justify-between gap-3 rounded-3xl p-4 text-sm">
+          <span className="font-semibold">
+            You currently have an active chat running. End it first to invite another friend.
+          </span>
+          <Link
+            to="/chat"
+            className="hw-btn-primary inline-flex min-h-10 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold no-underline"
+          >
+            <MessageSquareText size={14} aria-hidden="true" />
+            Return to Chat
+          </Link>
+        </div>
+      )}
+
+      {/* Required Privacy Trade-Off notice */}
+      <div className="hw-glass flex items-start gap-3 rounded-3xl p-4 text-xs sm:text-sm">
+        <Info
+          size={18}
+          className="mt-0.5 shrink-0"
+          style={{ color: 'var(--hw-warm)' }}
+          aria-hidden="true"
+        />
+        <p className="leading-relaxed hw-text-muted">
+          <strong style={{ color: 'var(--hw-text)' }}>Privacy trade-off:</strong> Your friends and
+          blocks are tied only to this browser&apos;s anonymous cookie. Clearing browser data, using
+          private/incognito mode, or switching to a new device creates a brand-new anonymous
+          identity — old friendships and blocks do <strong>not</strong> carry over, so a previously
+          blocked person can be matched again.
+        </p>
+      </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="hw-glass flex items-start gap-2 rounded-2xl p-3.5 text-sm"
+          style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+        >
+          <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {inviteNotice && (
+        <div role="status" className="hw-glass rounded-2xl p-3.5 text-sm">
+          {inviteNotice}
+        </div>
+      )}
+
+      {/* Incoming chat invites */}
+      {incomingInvites.length > 0 && (
+        <section className="hw-glass space-y-3 rounded-3xl p-5">
+          <h2 className="text-base font-bold">Incoming Friend Chat Invites</h2>
+          {incomingInvites.map((inv) => (
+            <div
+              key={inv.inviteId}
+              className="hw-surface-muted flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5"
+            >
+              <div>
+                <div className="text-sm font-bold">{inv.label} invited you to chat</div>
+                <div className="text-xs hw-text-muted">Expires in 30 seconds · Private 1-to-1 room</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleRespondInvite(inv.inviteId, true)}
+                  className="hw-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold"
+                >
+                  <Check size={15} aria-hidden="true" />
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRespondInvite(inv.inviteId, false)}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold"
+                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                >
+                  <X size={15} aria-hidden="true" />
+                  Decline
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Outgoing chat invites */}
+      {outgoingInvites.length > 0 && (
+        <section className="hw-glass space-y-3 rounded-3xl p-5">
+          <h2 className="text-base font-bold">Waiting for Response</h2>
+          {outgoingInvites.map((inv) => (
+            <div
+              key={inv.inviteId}
+              className="hw-surface-muted flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5"
+            >
+              <div className="flex items-center gap-2 text-sm">
+                <Clock size={16} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+                <span>
+                  Invited <strong>{inv.label}</strong> to chat (30s timeout)...
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCancelInvite(inv.inviteId)}
+                className="min-h-9 cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+              >
+                Cancel Invite
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Friends list */}
+      <section className="hw-glass rounded-[28px] p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <Users size={18} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+            Your Campus Friends ({friends.length})
+          </h2>
+          {!socketConnected && <span className="text-xs hw-text-muted">Connecting...</span>}
+        </div>
+
+        {friendsLoading && friends.length === 0 ? (
+          <p className="mt-4 text-sm hw-text-muted">Loading friend list...</p>
+        ) : friends.length === 0 ? (
+          <div className="hw-surface-muted mt-4 rounded-2xl p-6 text-center">
+            <p className="text-sm font-semibold">No friends yet</p>
+            <p className="mt-1.5 text-xs leading-relaxed hw-text-muted">
+              Start a random chat and exchange at least <strong>10 messages each</strong> in the
+              same conversation to unlock the <strong>Add Friend</strong> button.
+            </p>
+          </div>
+        ) : (
+          <ul className="mt-4 space-y-3 list-none p-0 m-0">
+            {friends.map((friend) => {
+              const hasOutgoing = outgoingInvites.some(
+                (i) => i.friendshipId === friend.friendshipId
+              );
+              const canInvite =
+                socketConnected &&
+                friend.online &&
+                !friend.inChat &&
+                phase !== 'chatting' &&
+                !hasOutgoing &&
+                busyId !== friend.friendshipId;
+
+              return (
+                <li
+                  key={friend.friendshipId}
+                  className="hw-surface-muted flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className="h-3 w-3 rounded-full shrink-0"
+                      style={{
+                        backgroundColor: friend.online
+                          ? friend.inChat
+                            ? 'var(--hw-warm)'
+                            : 'var(--hw-accent)'
+                          : 'var(--hw-border)',
+                      }}
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <div className="text-sm font-bold">{friend.label}</div>
+                      <div className="text-xs hw-text-muted">
+                        {friend.online
+                          ? friend.inChat
+                            ? 'Online · In another chat'
+                            : 'Online · Available to chat'
+                          : 'Offline'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!canInvite}
+                      onClick={() => handleInvite(friend.friendshipId)}
+                      className="hw-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold disabled:opacity-45"
+                    >
+                      <MessageSquareText size={14} aria-hidden="true" />
+                      {hasOutgoing ? 'Invited...' : 'Invite to Chat'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === friend.friendshipId}
+                      onClick={() => handleRemoveFriend(friend.friendshipId)}
+                      aria-label={`Remove ${friend.label}`}
+                      title="Remove friend"
+                      className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                      style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                    >
+                      <UserMinus size={14} aria-hidden="true" />
+                      <span className="hidden sm:inline">Remove</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === friend.friendshipId}
+                      onClick={() => handleBlockFriend(friend.friendshipId)}
+                      aria-label={`Block ${friend.label}`}
+                      title="Block user"
+                      className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                      style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+                    >
+                      <ShieldBan size={14} aria-hidden="true" />
+                      <span className="hidden sm:inline">Block</span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <BlockConfirmDialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} />
+    </div>
+  );
+}

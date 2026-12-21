@@ -1,0 +1,26 @@
+services:
+  - type: web
+    name: hidden-wubian-api
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --workspace=server
+    startCommand: npm --workspace=server run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CLIENT_ORIGIN
+        value: https://hiddenwubian.vercel.app
+      - key: MONGODB_URI
+        sync: false
+      - key: COOKIE_SECRET
+        generateValue: true
+      - key: DEFAULT_CAMPUS_QUESTION
+        value: What is the short name of our university?
+      - key: DEFAULT_CAMPUS_ANSWER
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false

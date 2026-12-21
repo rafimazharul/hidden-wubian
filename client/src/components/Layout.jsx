@@ -1,0 +1,176 @@
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Check, X, MessageSquareText } from 'lucide-react';
+import { BrandLogo } from './BrandLogo.jsx';
+import { ThemeToggle } from './ThemeToggle.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
+import { usePageMeta } from '../hooks/usePageMeta.js';
+
+export function Layout({ children }) {
+  usePageMeta();
+  const { incomingInvites, emitWithAck } = useSocket();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const isChatRoute = location.pathname === '/chat';
+  const isArchiveRoute = location.pathname.startsWith('/archive');
+  const [chatShellHeight, setChatShellHeight] = useState(null);
+
+  // Lock /chat to exact visual viewport height so header, chat toolbar & composer never scroll out of view
+  useEffect(() => {
+    if (!isChatRoute || typeof window === 'undefined' || !window.visualViewport) {
+      setChatShellHeight(null);
+      return undefined;
+    }
+    const vv = window.visualViewport;
+    const syncHeight = () => {
+      setChatShellHeight(Math.floor(vv.height));
+    };
+    syncHeight();
+    vv.addEventListener('resize', syncHeight);
+    return () => vv.removeEventListener('resize', syncHeight);
+  }, [isChatRoute]);
+
+  const navClass = ({ isActive }) =>
+    `relative rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium transition-opacity ${
+      isActive ? 'hw-surface-muted font-semibold' : 'hw-text-muted hover:opacity-80'
+    }`;
+
+  async function handleAcceptBanner(inviteId) {
+    const res = await emitWithAck('friend:invite_respond', { inviteId, accept: true });
+    if (res?.ok) {
+      navigate('/chat');
+    }
+  }
+
+  async function handleDeclineBanner(inviteId) {
+    await emitWithAck('friend:invite_respond', { inviteId, accept: false });
+  }
+
+  return (
+    <div
+      className={
+        isChatRoute
+          ? 'fixed inset-x-0 top-0 flex flex-col overflow-hidden'
+          : 'relative flex min-h-dvh flex-col'
+      }
+      style={
+        isChatRoute
+          ? { height: chatShellHeight ? `${chatShellHeight}px` : '100dvh' }
+          : undefined
+      }
+    >
+      {/* CSS-only ambient gradient, blurred color blobs, and faint chat pattern */}
+      <div className="hw-ambient-bg" aria-hidden="true">
+        <div className="hw-ambient-blob hw-ambient-blob-1" />
+        <div className="hw-ambient-blob hw-ambient-blob-2" />
+        <div className="hw-ambient-blob hw-ambient-blob-3" />
+        <div className="hw-ambient-pattern" />
+      </div>
+
+      {/* Sticky/Fixed iPhone Control Center glass header */}
+      <header className="hw-glass-header sticky top-0 z-30 shrink-0">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3">
+          <Link to="/" className="no-underline" style={{ color: 'inherit' }}>
+            <BrandLogo size={32} />
+          </Link>
+
+          <nav aria-label="Main navigation" className="flex items-center gap-0.5 sm:gap-1.5">
+            {!isArchiveRoute && (
+              <>
+                <NavLink to="/chat" className={navClass}>
+                  Chat
+                </NavLink>
+                <NavLink to="/friends" className={navClass}>
+                  Friends
+                  {incomingInvites.length > 0 && (
+                    <span
+                      aria-label={`${incomingInvites.length} pending friend chat invite`}
+                      className="ml-1 inline-block h-2 w-2 rounded-full align-middle"
+                      style={{ backgroundColor: 'var(--hw-accent)' }}
+                    />
+                  )}
+                </NavLink>
+                <NavLink
+                  to="/about"
+                  className={`${navClass({ isActive: location.pathname === '/about' })} hidden sm:inline-block`}
+                >
+                  About
+                </NavLink>
+                <NavLink
+                  to="/rules"
+                  className={`${navClass({ isActive: location.pathname === '/rules' })} hidden sm:inline-block`}
+                >
+                  Rules
+                </NavLink>
+                <NavLink
+                  to="/privacy"
+                  className={`${navClass({ isActive: location.pathname === '/privacy' })} hidden md:inline-block`}
+                >
+                  Privacy
+                </NavLink>
+              </>
+            )}
+            <ThemeToggle />
+          </nav>
+        </div>
+      </header>
+
+      {/* Real-time incoming friend chat invite glass banner */}
+      {incomingInvites.length > 0 && (
+        <div role="status" aria-live="polite" className="hw-glass-header z-20 shrink-0 px-4 py-2.5">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <MessageSquareText size={16} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+              {incomingInvites[0].label} invited you to a private friend chat!
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleAcceptBanner(incomingInvites[0].inviteId)}
+                className="hw-btn-primary inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold"
+              >
+                <Check size={14} aria-hidden="true" />
+                Accept
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeclineBanner(incomingInvites[0].inviteId)}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3.5 py-1.5 text-xs font-semibold"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+              >
+                <X size={14} aria-hidden="true" />
+                Decline
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isChatRoute ? (
+        <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden px-2.5 pt-2 pb-2 sm:px-4 sm:pt-2.5 sm:pb-3">
+          {children}
+        </main>
+      ) : (
+        <>
+          <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-7 sm:py-12">{children}</main>
+          <footer className="py-6 text-center text-xs hw-text-muted">
+            <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
+              <span>Hidden WUBian — 18+ Campus Students Only</span>
+              <div className="flex items-center gap-4">
+                <Link to="/about" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
+                  About
+                </Link>
+                <Link to="/rules" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
+                  Community Rules
+                </Link>
+                <Link to="/privacy" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
+                  Privacy Policy
+                </Link>
+              </div>
+            </div>
+          </footer>
+        </>
+      )}
+    </div>
+  );
+}

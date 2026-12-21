@@ -1,0 +1,474 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+/*
+ * Hidden WUBian Design System
+ * Calm, chat-first glassmorphism (iPhone Control Center feel)
+ * CSS-only ambient mint-to-blue gradient, blurred blobs & faint chat pattern.
+ * Respects color-scheme + light-dark() + prefers-reduced-motion.
+ */
+:root {
+  color-scheme: light dark;
+
+  --hw-bg-light: #e7f6f4;
+  --hw-bg-dark: #07161e;
+
+  --hw-surface-light: #ffffff;
+  --hw-surface-dark: #111c32;
+
+  --hw-surface-muted-light: rgba(255, 255, 255, 0.56);
+  --hw-surface-muted-dark: rgba(20, 32, 56, 0.62);
+
+  --hw-glass-bg-light: rgba(255, 255, 255, 0.58);
+  --hw-glass-bg-dark: rgba(16, 26, 46, 0.58);
+
+  --hw-glass-strong-light: rgba(255, 255, 255, 0.74);
+  --hw-glass-strong-dark: rgba(15, 24, 44, 0.76);
+
+  --hw-glass-border-light: rgba(255, 255, 255, 0.72);
+  --hw-glass-border-dark: rgba(255, 255, 255, 0.13);
+
+  --hw-glass-shadow-light: 0 12px 34px -14px rgba(13, 45, 74, 0.16), 0 2px 8px -2px rgba(13, 45, 74, 0.06);
+  --hw-glass-shadow-dark: 0 16px 38px -12px rgba(0, 0, 0, 0.55), 0 2px 10px -2px rgba(0, 0, 0, 0.35);
+
+  --hw-border-light: rgba(15, 42, 68, 0.11);
+  --hw-border-dark: rgba(210, 228, 255, 0.14);
+
+  --hw-text-light: #0f1b2d;
+  --hw-text-dark: #eef5ff;
+
+  --hw-text-muted-light: #475b75;
+  --hw-text-muted-dark: #9cb0cc;
+
+  --hw-accent-light: #0b7d72;
+  --hw-accent-dark: #2dd4bf;
+
+  --hw-accent-contrast-light: #ffffff;
+  --hw-accent-contrast-dark: #032220;
+
+  --hw-bubble-me-light: #0c7b71;
+  --hw-bubble-me-dark: #159488;
+  --hw-bubble-me-text-light: #ffffff;
+  --hw-bubble-me-text-dark: #f2fffe;
+
+  --hw-bubble-partner-light: #ffffff;
+  --hw-bubble-partner-dark: #16233d;
+
+  --hw-warm-light: #b85600;
+  --hw-warm-dark: #fbbf24;
+
+  --hw-danger-light: #c62828;
+  --hw-danger-dark: #f87171;
+
+  --hw-grad-start-light: #dbf8ee;
+  --hw-grad-mid-light: #e3f2ff;
+  --hw-grad-end-light: #eceeff;
+
+  --hw-grad-start-dark: #06181c;
+  --hw-grad-mid-dark: #09172a;
+  --hw-grad-end-dark: #0f142d;
+
+  --hw-blob-1-light: rgba(45, 212, 191, 0.32);
+  --hw-blob-2-light: rgba(96, 165, 250, 0.28);
+  --hw-blob-3-light: rgba(167, 139, 250, 0.2);
+
+  --hw-blob-1-dark: rgba(20, 184, 166, 0.22);
+  --hw-blob-2-dark: rgba(59, 130, 246, 0.2);
+  --hw-blob-3-dark: rgba(99, 102, 241, 0.16);
+
+  /* Fallbacks for browsers without light-dark() */
+  --hw-bg: var(--hw-bg-light);
+  --hw-surface: var(--hw-surface-light);
+  --hw-surface-muted: var(--hw-surface-muted-light);
+  --hw-glass-bg: var(--hw-glass-bg-light);
+  --hw-glass-strong: var(--hw-glass-strong-light);
+  --hw-glass-border: var(--hw-glass-border-light);
+  --hw-glass-shadow: var(--hw-glass-shadow-light);
+  --hw-border: var(--hw-border-light);
+  --hw-text: var(--hw-text-light);
+  --hw-text-muted: var(--hw-text-muted-light);
+  --hw-accent: var(--hw-accent-light);
+  --hw-accent-contrast: var(--hw-accent-contrast-light);
+  --hw-bubble-me: var(--hw-bubble-me-light);
+  --hw-bubble-me-text: var(--hw-bubble-me-text-light);
+  --hw-bubble-partner: var(--hw-bubble-partner-light);
+  --hw-warm: var(--hw-warm-light);
+  --hw-danger: var(--hw-danger-light);
+  --hw-grad-start: var(--hw-grad-start-light);
+  --hw-grad-mid: var(--hw-grad-mid-light);
+  --hw-grad-end: var(--hw-grad-end-light);
+  --hw-blob-1: var(--hw-blob-1-light);
+  --hw-blob-2: var(--hw-blob-2-light);
+  --hw-blob-3: var(--hw-blob-3-light);
+  --hw-pattern-opacity: 0.045;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --hw-bg: var(--hw-bg-dark);
+    --hw-surface: var(--hw-surface-dark);
+    --hw-surface-muted: var(--hw-surface-muted-dark);
+    --hw-glass-bg: var(--hw-glass-bg-dark);
+    --hw-glass-strong: var(--hw-glass-strong-dark);
+    --hw-glass-border: var(--hw-glass-border-dark);
+    --hw-glass-shadow: var(--hw-glass-shadow-dark);
+    --hw-border: var(--hw-border-dark);
+    --hw-text: var(--hw-text-dark);
+    --hw-text-muted: var(--hw-text-muted-dark);
+    --hw-accent: var(--hw-accent-dark);
+    --hw-accent-contrast: var(--hw-accent-contrast-dark);
+    --hw-bubble-me: var(--hw-bubble-me-dark);
+    --hw-bubble-me-text: var(--hw-bubble-me-text-dark);
+    --hw-bubble-partner: var(--hw-bubble-partner-dark);
+    --hw-warm: var(--hw-warm-dark);
+    --hw-danger: var(--hw-danger-dark);
+    --hw-grad-start: var(--hw-grad-start-dark);
+    --hw-grad-mid: var(--hw-grad-mid-dark);
+    --hw-grad-end: var(--hw-grad-end-dark);
+    --hw-blob-1: var(--hw-blob-1-dark);
+    --hw-blob-2: var(--hw-blob-2-dark);
+    --hw-blob-3: var(--hw-blob-3-dark);
+    --hw-pattern-opacity: 0.04;
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --hw-bg: var(--hw-bg-dark);
+  --hw-surface: var(--hw-surface-dark);
+  --hw-surface-muted: var(--hw-surface-muted-dark);
+  --hw-glass-bg: var(--hw-glass-bg-dark);
+  --hw-glass-strong: var(--hw-glass-strong-dark);
+  --hw-glass-border: var(--hw-glass-border-dark);
+  --hw-glass-shadow: var(--hw-glass-shadow-dark);
+  --hw-border: var(--hw-border-dark);
+  --hw-text: var(--hw-text-dark);
+  --hw-text-muted: var(--hw-text-muted-dark);
+  --hw-accent: var(--hw-accent-dark);
+  --hw-accent-contrast: var(--hw-accent-contrast-dark);
+  --hw-bubble-me: var(--hw-bubble-me-dark);
+  --hw-bubble-me-text: var(--hw-bubble-me-text-dark);
+  --hw-bubble-partner: var(--hw-bubble-partner-dark);
+  --hw-warm: var(--hw-warm-dark);
+  --hw-danger: var(--hw-danger-dark);
+  --hw-grad-start: var(--hw-grad-start-dark);
+  --hw-grad-mid: var(--hw-grad-mid-dark);
+  --hw-grad-end: var(--hw-grad-end-dark);
+  --hw-blob-1: var(--hw-blob-1-dark);
+  --hw-blob-2: var(--hw-blob-2-dark);
+  --hw-blob-3: var(--hw-blob-3-dark);
+  --hw-pattern-opacity: 0.04;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+  --hw-bg: var(--hw-bg-light);
+  --hw-surface: var(--hw-surface-light);
+  --hw-surface-muted: var(--hw-surface-muted-light);
+  --hw-glass-bg: var(--hw-glass-bg-light);
+  --hw-glass-strong: var(--hw-glass-strong-light);
+  --hw-glass-border: var(--hw-glass-border-light);
+  --hw-glass-shadow: var(--hw-glass-shadow-light);
+  --hw-border: var(--hw-border-light);
+  --hw-text: var(--hw-text-light);
+  --hw-text-muted: var(--hw-text-muted-light);
+  --hw-accent: var(--hw-accent-light);
+  --hw-accent-contrast: var(--hw-accent-contrast-light);
+  --hw-bubble-me: var(--hw-bubble-me-light);
+  --hw-bubble-me-text: var(--hw-bubble-me-text-light);
+  --hw-bubble-partner: var(--hw-bubble-partner-light);
+  --hw-warm: var(--hw-warm-light);
+  --hw-danger: var(--hw-danger-light);
+  --hw-grad-start: var(--hw-grad-start-light);
+  --hw-grad-mid: var(--hw-grad-mid-light);
+  --hw-grad-end: var(--hw-grad-end-light);
+  --hw-blob-1: var(--hw-blob-1-light);
+  --hw-blob-2: var(--hw-blob-2-light);
+  --hw-blob-3: var(--hw-blob-3-light);
+  --hw-pattern-opacity: 0.045;
+}
+
+@supports (color: light-dark(white, black)) {
+  :root {
+    --hw-bg: light-dark(var(--hw-bg-light), var(--hw-bg-dark));
+    --hw-surface: light-dark(var(--hw-surface-light), var(--hw-surface-dark));
+    --hw-surface-muted: light-dark(var(--hw-surface-muted-light), var(--hw-surface-muted-dark));
+    --hw-glass-bg: light-dark(var(--hw-glass-bg-light), var(--hw-glass-bg-dark));
+    --hw-glass-strong: light-dark(var(--hw-glass-strong-light), var(--hw-glass-strong-dark));
+    --hw-glass-border: light-dark(var(--hw-glass-border-light), var(--hw-glass-border-dark));
+    --hw-border: light-dark(var(--hw-border-light), var(--hw-border-dark));
+    --hw-text: light-dark(var(--hw-text-light), var(--hw-text-dark));
+    --hw-text-muted: light-dark(var(--hw-text-muted-light), var(--hw-text-muted-dark));
+    --hw-accent: light-dark(var(--hw-accent-light), var(--hw-accent-dark));
+    --hw-accent-contrast: light-dark(
+      var(--hw-accent-contrast-light),
+      var(--hw-accent-contrast-dark)
+    );
+    --hw-bubble-me: light-dark(var(--hw-bubble-me-light), var(--hw-bubble-me-dark));
+    --hw-bubble-me-text: light-dark(var(--hw-bubble-me-text-light), var(--hw-bubble-me-text-dark));
+    --hw-bubble-partner: light-dark(var(--hw-bubble-partner-light), var(--hw-bubble-partner-dark));
+    --hw-warm: light-dark(var(--hw-warm-light), var(--hw-warm-dark));
+    --hw-danger: light-dark(var(--hw-danger-light), var(--hw-danger-dark));
+    --hw-grad-start: light-dark(var(--hw-grad-start-light), var(--hw-grad-start-dark));
+    --hw-grad-mid: light-dark(var(--hw-grad-mid-light), var(--hw-grad-mid-dark));
+    --hw-grad-end: light-dark(var(--hw-grad-end-light), var(--hw-grad-end-dark));
+    --hw-blob-1: light-dark(var(--hw-blob-1-light), var(--hw-blob-1-dark));
+    --hw-blob-2: light-dark(var(--hw-blob-2-light), var(--hw-blob-2-dark));
+    --hw-blob-3: light-dark(var(--hw-blob-3-light), var(--hw-blob-3-dark));
+  }
+}
+
+html {
+  accent-color: var(--hw-accent);
+  background-color: var(--hw-bg);
+  color: var(--hw-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background-color: var(--hw-bg);
+  color: var(--hw-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Hind Siliguri', sans-serif;
+}
+
+/* CSS-only ambient mint-to-blue canvas with blurred blobs & faint chat pattern */
+.hw-ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  background: linear-gradient(145deg, var(--hw-grad-start) 0%, var(--hw-grad-mid) 50%, var(--hw-grad-end) 100%);
+}
+
+.hw-ambient-blob {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(72px);
+  will-change: transform;
+}
+
+.hw-ambient-blob-1 {
+  top: -12%;
+  left: -8%;
+  width: min(56vw, 440px);
+  height: min(56vw, 440px);
+  background: radial-gradient(circle, var(--hw-blob-1) 0%, transparent 72%);
+}
+
+.hw-ambient-blob-2 {
+  top: 28%;
+  right: -10%;
+  width: min(60vw, 480px);
+  height: min(60vw, 480px);
+  background: radial-gradient(circle, var(--hw-blob-2) 0%, transparent 72%);
+}
+
+.hw-ambient-blob-3 {
+  bottom: -14%;
+  left: 24%;
+  width: min(52vw, 420px);
+  height: min(52vw, 420px);
+  background: radial-gradient(circle, var(--hw-blob-3) 0%, transparent 72%);
+}
+
+/* Faint minimalist chat-bubble tile (pure CSS data URI, ~260 bytes) */
+.hw-ambient-pattern {
+  position: absolute;
+  inset: 0;
+  opacity: var(--hw-pattern-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96' fill='none'%3E%3Crect x='12' y='14' width='30' height='20' rx='10' stroke='%230b7d72' stroke-width='1.5'/%3E%3Cpath d='M18 34l-3 5 7-3' stroke='%230b7d72' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='54' y='56' width='30' height='20' rx='10' stroke='%232563eb' stroke-width='1.5'/%3E%3Cpath d='M78 76l3 5-7-3' stroke='%232563eb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 96px 96px;
+}
+
+/* iPhone Control Center Glass surfaces (header, cards, input bar, popups ONLY — never message bubbles) */
+.hw-glass {
+  background-color: var(--hw-glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid var(--hw-glass-border);
+  box-shadow: var(--hw-glass-shadow);
+}
+
+.hw-glass-header {
+  background-color: var(--hw-glass-strong);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  border-bottom: 1px solid var(--hw-glass-border);
+}
+
+.hw-glass-input {
+  background-color: var(--hw-glass-strong);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid var(--hw-glass-border);
+  box-shadow: var(--hw-glass-shadow);
+}
+
+.hw-glass-popup {
+  background-color: var(--hw-glass-strong);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid var(--hw-glass-border);
+  box-shadow: var(--hw-glass-shadow);
+}
+
+/* Solid fallback when backdrop-filter is unavailable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .hw-glass,
+  .hw-glass-header,
+  .hw-glass-input,
+  .hw-glass-popup {
+    background-color: var(--hw-surface);
+  }
+}
+
+/* Legacy card class kept for pages not yet restyled until approval */
+.hw-card {
+  background-color: var(--hw-surface);
+  border: 1px solid var(--hw-border);
+}
+
+.hw-surface-muted {
+  background-color: var(--hw-surface-muted);
+}
+
+.hw-text-muted {
+  color: var(--hw-text-muted);
+}
+
+.hw-btn-primary {
+  background-color: var(--hw-accent);
+  color: var(--hw-accent-contrast);
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+
+.hw-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.hw-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Crisp, unblurred message bubbles for silky 60fps mobile scroll */
+.hw-bubble-me {
+  background-color: var(--hw-bubble-me);
+  color: var(--hw-bubble-me-text);
+  box-shadow: 0 2px 8px -3px rgba(11, 125, 114, 0.35);
+}
+
+.hw-bubble-partner {
+  background-color: var(--hw-bubble-partner);
+  color: var(--hw-text);
+  border: 1px solid var(--hw-border);
+  box-shadow: 0 2px 8px -4px rgba(15, 35, 62, 0.12);
+}
+
+/* Transform/opacity-only subtle highlight when tapping a quoted reply */
+@keyframes hwQuotePulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  35% {
+    transform: scale(1.025);
+    opacity: 0.82;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.hw-msg-highlight {
+  animation: hwQuotePulse 550ms ease-out;
+}
+
+@keyframes hwPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.92) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.hw-pop-in {
+  animation: hwPopIn 140ms ease-out;
+}
+
+.hw-input {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  min-height: 48px;
+  border-color: var(--hw-border);
+  background-color: var(--hw-surface);
+  color: var(--hw-text);
+}
+
+:where(a, button, input, textarea, select):focus-visible {
+  outline: 2px solid var(--hw-accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Native modal dialog scroll containment (Modern Web Guidance) */
+dialog.hw-dialog {
+  margin: auto;
+  max-width: min(92vw, 30rem);
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--hw-glass-border);
+  border-radius: 1.5rem;
+  background-color: var(--hw-glass-strong);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  color: var(--hw-text);
+  box-shadow: var(--hw-glass-shadow);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  dialog.hw-dialog {
+    background-color: var(--hw-surface);
+  }
+}
+
+dialog.hw-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.hw-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(7, 15, 28, 0.56);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

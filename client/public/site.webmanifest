@@ -1,0 +1,23 @@
+{
+  "name": "Hidden WUBian",
+  "short_name": "Hidden WUBian",
+  "description": "Anonymous 1-to-1 text chat built exclusively for campus students. No accounts, no emails, no stored chat logs.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#07161e",
+  "theme_color": "#0b7d72",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

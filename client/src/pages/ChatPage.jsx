@@ -1,0 +1,880 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  Send,
+  SkipForward,
+  Square,
+  Search,
+  Wifi,
+  WifiOff,
+  Loader2,
+  AlertTriangle,
+  MessageSquareText,
+  Flag,
+  ShieldBan,
+  UserPlus,
+  Check,
+  X,
+  Sparkles,
+  Plus,
+  Reply,
+} from 'lucide-react';
+import { useSession } from '../context/SessionContext.jsx';
+import { useSocket } from '../context/SocketContext.jsx';
+import { ReportDialog } from '../components/ReportDialog.jsx';
+import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
+import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
+
+const MAX_MESSAGE_LENGTH = 500;
+const MAX_INTERESTS = 3;
+const SUGGESTED_INTERESTS = ['CSE', 'BBA', 'Music', 'Cricket', 'Coding', 'Gaming', 'Movies', 'Books'];
+
+export function ChatPage() {
+  const { session, refreshSession } = useSession();
+  const {
+    socketConnected,
+    hasConnectedOnce,
+    serverWaking,
+    onlineCount,
+    phase,
+    setPhase,
+    chatMeta,
+    messages,
+    setMessages,
+    myMessageCount,
+    partnerMessageCount,
+    friendUnlocked,
+    friendStatus,
+    partnerTyping,
+    partnerReconnecting,
+    statusBanner,
+    setStatusBanner,
+    canSafetyAct,
+    setCanSafetyAct,
+    searchInterests,
+    interestFallbackActive,
+    emitWithAck,
+    emitTyping,
+  } = useSocket();
+  const navigate = useNavigate();
+
+  const [draft, setDraft] = useState('');
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [openPickerMsgId, setOpenPickerMsgId] = useState(null);
+  const [highlightedMsgId, setHighlightedMsgId] = useState(null);
+  const [interests, setInterests] = useState([]);
+  const [interestInput, setInterestInput] = useState('');
+  const [inputError, setInputError] = useState('');
+  const [moderationWarning, setModerationWarning] = useState('');
+  const [blocking, setBlocking] = useState(false);
+  const [friendBusy, setFriendBusy] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+
+  const typingTimerRef = useRef(null);
+  const highlightTimerRef = useRef(null);
+  const isTypingSentRef = useRef(false);
+  const messagesEndRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!session.loading && !session.gateVerified && !session.banned && !session.maintenanceMode) {
+      navigate('/gate', { replace: true });
+    }
+  }, [session.loading, session.gateVerified, session.banned, session.maintenanceMode, navigate]);
+
+  useEffect(() => {
+    if (phase === 'chatting') {
+      setReplyingTo(null);
+      setOpenPickerMsgId(null);
+      setTimeout(() => inputRef.current?.focus(), 60);
+    } else {
+      setReplyingTo(null);
+      setOpenPickerMsgId(null);
+    }
+  }, [phase, chatMeta.chatId]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length, partnerTyping]);
+
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
+  // Close open reaction picker when tapping outside
+  useEffect(() => {
+    if (!openPickerMsgId) return undefined;
+    const handlePointerDown = (e) => {
+      if (!e.target.closest('[role="toolbar"]')) {
+        setOpenPickerMsgId(null);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [openPickerMsgId]);
+
+  function stopTypingSignal() {
+    if (typingTimerRef.current) {
+      clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
+    if (isTypingSentRef.current) {
+      emitTyping(false);
+      isTypingSentRef.current = false;
+    }
+  }
+
+  function addInterest(rawTag) {
+    const clean = String(rawTag || '')
+      .trim()
+      .toLowerCase()
+      .slice(0, 24);
+    if (!clean) return;
+    if (interests.length >= MAX_INTERESTS) return;
+    if (interests.includes(clean)) return;
+    setInterests((prev) => [...prev, clean]);
+    setInterestInput('');
+  }
+
+  function removeInterest(tag) {
+    setInterests((prev) => prev.filter((item) => item !== tag));
+  }
+
+  async function handleFindMatch() {
+    setInputError('');
+    setModerationWarning('');
+    setStatusBanner('');
+    const res = await emitWithAck('chat:find', { interests });
+    if (res && !res.ok) {
+      if (res.restricted) {
+        setModerationWarning(res.error);
+      } else {
+        setInputError(res.error || 'Could not start matching.');
+      }
+      if (res.requiresGate) void refreshSession();
+    }
+  }
+
+  async function handleCancelSearch() {
+    await emitWithAck('chat:cancel', {});
+    setPhase('idle');
+  }
+
+  async function handleEndChat() {
+    stopTypingSignal();
+    setReplyingTo(null);
+    await emitWithAck('chat:end', {});
+  }
+
+  async function handleNextChat() {
+    stopTypingSignal();
+    setMessages([]);
+    setReplyingTo(null);
+    setOpenPickerMsgId(null);
+    setInputError('');
+    setModerationWarning('');
+    setStatusBanner('');
+    const res = await emitWithAck('chat:next', { interests });
+    if (res && !res.ok) {
+      if (res.restricted) {
+        setModerationWarning(res.error);
+      } else {
+        setInputError(res.error || 'Could not find a new match.');
+      }
+    }
+  }
+
+  async function handleSendFriendRequest() {
+    if (friendBusy) return;
+    setFriendBusy(true);
+    setInputError('');
+    const res = await emitWithAck('friend:request', {});
+    setFriendBusy(false);
+    if (!res.ok) {
+      setInputError(res.error || 'Could not send friend request.');
+    }
+  }
+
+  async function handleRespondFriendRequest(accept) {
+    if (friendBusy) return;
+    setFriendBusy(true);
+    setInputError('');
+    const res = await emitWithAck('friend:request_respond', { accept });
+    setFriendBusy(false);
+    if (!res.ok) {
+      setInputError(res.error || 'Could not respond to friend request.');
+    }
+  }
+
+  async function handleOneTapBlock() {
+    if (blocking || !canSafetyAct) return;
+    stopTypingSignal();
+    setBlocking(true);
+    try {
+      const res = await fetch('/api/safety/block', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setInputError(data?.error || 'Could not block user.');
+        return;
+      }
+      setPhase('ended');
+      setCanSafetyAct(false);
+      setReplyingTo(null);
+      setStatusBanner('Chat ended and user blocked.');
+      setBlockDialogOpen(true);
+    } catch {
+      setInputError('Network error while blocking user.');
+    } finally {
+      setBlocking(false);
+    }
+  }
+
+  function handleSelectReply(msg) {
+    setReplyingTo({
+      id: msg.id,
+      sender: msg.sender,
+      text: msg.text.slice(0, 140),
+    });
+    setOpenPickerMsgId(null);
+    inputRef.current?.focus();
+  }
+
+  async function handleReact(messageId, emoji) {
+    if (phase !== 'chatting') return;
+    const res = await emitWithAck('chat:react', { messageId, emoji });
+    if (res && !res.ok) {
+      setInputError(res.error || 'Could not update reaction.');
+    }
+  }
+
+  function handleScrollToMessage(targetId) {
+    const el = document.getElementById(`msg-${targetId}`);
+    if (!el) return;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    setHighlightedMsgId(targetId);
+    if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedMsgId(null);
+    }, 650);
+  }
+
+  function handleDraftChange(value) {
+    setDraft(value);
+    if (inputError) setInputError('');
+
+    if (phase !== 'chatting') return;
+
+    if (value.trim().length > 0) {
+      if (!isTypingSentRef.current) {
+        emitTyping(true);
+        isTypingSentRef.current = true;
+      }
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = setTimeout(() => {
+        stopTypingSignal();
+      }, 2000);
+    } else {
+      stopTypingSignal();
+    }
+  }
+
+  async function handleSendMessage(e) {
+    e?.preventDefault();
+    if (phase !== 'chatting') return;
+
+    const trimmed = draft.trim();
+    if (!trimmed) return;
+    if (trimmed.length > MAX_MESSAGE_LENGTH) {
+      setInputError(`Maximum message length is ${MAX_MESSAGE_LENGTH} characters.`);
+      return;
+    }
+
+    stopTypingSignal();
+    const pendingText = draft;
+    const pendingReply = replyingTo;
+    setDraft('');
+    setReplyingTo(null);
+    setInputError('');
+    setModerationWarning('');
+
+    const res = await emitWithAck('chat:message', {
+      text: trimmed,
+      replyToId: pendingReply?.id || null,
+    });
+    if (res && !res.ok) {
+      if (res.moderated || res.restricted) {
+        setModerationWarning(
+          res.error || 'Message was blocked by our moderation filter and not delivered.'
+        );
+      } else {
+        setInputError(res.error || 'Message could not be sent.');
+        setDraft(pendingText);
+        setReplyingTo(pendingReply);
+      }
+    }
+  }
+
+  function handleComposerKeyDown(e) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void handleSendMessage();
+    }
+  }
+
+  if (session.loading) {
+    if (session.wakingUp) {
+      return (
+        <div className="my-auto">
+          <ServerWakeBanner onRetry={refreshSession} />
+        </div>
+      );
+    }
+    return (
+      <div className="hw-glass my-auto rounded-3xl p-8 text-center">
+        <Loader2
+          size={24}
+          className="mx-auto animate-spin"
+          style={{ color: 'var(--hw-accent)' }}
+          aria-hidden="true"
+        />
+        <p className="mt-3 text-sm hw-text-muted">Preparing your anonymous chat...</p>
+      </div>
+    );
+  }
+
+  if (session.banned) {
+    return (
+      <div className="hw-glass mx-auto my-auto max-w-lg rounded-3xl p-6 sm:p-8 space-y-2">
+        <h1 className="text-xl font-bold" style={{ color: 'var(--hw-danger)' }}>
+          Session Banned
+        </h1>
+        <p className="text-sm hw-text-muted">
+          You cannot access chat because this anonymous session has been banned.
+        </p>
+      </div>
+    );
+  }
+
+  if (session.maintenanceMode) {
+    return (
+      <div className="hw-glass mx-auto my-auto max-w-lg rounded-3xl p-6 sm:p-8 space-y-2">
+        <h1 className="text-xl font-bold">Maintenance Mode</h1>
+        <p className="text-sm hw-text-muted">
+          {session.maintenanceMessage || 'Hidden WUBian is temporarily down for maintenance.'}
+        </p>
+      </div>
+    );
+  }
+
+  const isFriendChat = chatMeta.type === 'friend';
+  const partnerName = isFriendChat ? chatMeta.partnerLabel || 'Friend' : 'Stranger';
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+      {/* Fixed glass chat toolbar (never scrolls out of view) */}
+      <div className="hw-glass z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            {socketConnected ? (
+              <Wifi size={15} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+            ) : (
+              <WifiOff size={15} style={{ color: 'var(--hw-warm)' }} aria-hidden="true" />
+            )}
+            <span>
+              {socketConnected
+                ? `${onlineCount} online`
+                : serverWaking
+                  ? 'Waking up server...'
+                  : hasConnectedOnce
+                    ? 'Reconnecting...'
+                    : 'Connecting...'}
+            </span>
+          </span>
+          {phase === 'chatting' && (
+            <span className="hw-surface-muted rounded-full px-2.5 py-0.5 text-xs font-medium">
+              {isFriendChat ? `Friend · ${partnerName}` : 'Random 1-to-1'}
+            </span>
+          )}
+          {phase === 'chatting' && chatMeta.sharedInterests?.length > 0 && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold hw-surface-muted"
+              style={{ color: 'var(--hw-accent)' }}
+            >
+              <Sparkles size={11} aria-hidden="true" />
+              {chatMeta.sharedInterests.join(', ')}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(phase === 'chatting' || (phase === 'ended' && canSafetyAct)) && (
+            <>
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-warm)' }}
+              >
+                <Flag size={13} aria-hidden="true" />
+                <span>Report</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOneTapBlock}
+                disabled={blocking}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-50"
+                style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+              >
+                <ShieldBan size={13} aria-hidden="true" />
+                <span>{blocking ? 'Blocking...' : 'Block'}</span>
+              </button>
+            </>
+          )}
+
+          {phase === 'chatting' && (
+            <>
+              {!isFriendChat && (
+                <button
+                  type="button"
+                  onClick={handleNextChat}
+                  className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                >
+                  <SkipForward size={14} aria-hidden="true" />
+                  <span>Next</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleEndChat}
+                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+              >
+                <Square size={12} aria-hidden="true" />
+                <span>End</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Add Friend progress / unlock strip inside random chat */}
+      {phase === 'chatting' && !isFriendChat && (
+        <div className="hw-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs">
+          {friendStatus === 'friends' ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold" style={{ color: 'var(--hw-accent)' }}>
+                You are friends! Reconnect anytime from Friends.
+              </span>
+              <Link to="/friends" className="font-semibold underline" style={{ color: 'var(--hw-accent)' }}>
+                Open Friends
+              </Link>
+            </div>
+          ) : friendStatus === 'received' ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold">Your partner sent a friend request!</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={friendBusy}
+                  onClick={() => handleRespondFriendRequest(true)}
+                  className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+                >
+                  <Check size={13} aria-hidden="true" />
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  disabled={friendBusy}
+                  onClick={() => handleRespondFriendRequest(false)}
+                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
+                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                >
+                  <X size={13} aria-hidden="true" />
+                  Decline
+                </button>
+              </div>
+            </div>
+          ) : friendStatus === 'sent' ? (
+            <span className="hw-text-muted">Friend request sent — waiting for partner to accept...</span>
+          ) : friendUnlocked ? (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <span className="font-medium" style={{ color: 'var(--hw-accent)' }}>
+                Add Friend unlocked! (10+ messages each)
+              </span>
+              <button
+                type="button"
+                disabled={friendBusy}
+                onClick={handleSendFriendRequest}
+                className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold"
+              >
+                <UserPlus size={13} aria-hidden="true" />
+                Add Friend
+              </button>
+            </div>
+          ) : (
+            <span className="hw-text-muted">
+              Friend unlock: You {Math.min(myMessageCount, 10)}/10 · Partner{' '}
+              {Math.min(partnerMessageCount, 10)}/10
+            </span>
+          )}
+        </div>
+      )}
+
+      {!socketConnected && (hasConnectedOnce || serverWaking) && (
+        <div
+          role="status"
+          className="hw-glass flex shrink-0 items-center gap-2 rounded-2xl px-3.5 py-2 text-xs"
+          style={{ color: 'var(--hw-warm)' }}
+        >
+          <Loader2 size={15} className="animate-spin shrink-0" aria-hidden="true" />
+          <span>
+            {serverWaking
+              ? 'Waking up chat server (free server cold start takes ~30–60s)...'
+              : 'Connection interrupted. Automatically reconnecting...'}
+          </span>
+        </div>
+      )}
+
+      {moderationWarning && (
+        <div
+          role="alert"
+          className="hw-glass flex shrink-0 items-start gap-2 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm"
+          style={{ borderColor: 'var(--hw-warm)', color: 'var(--hw-warm)' }}
+        >
+          <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>{moderationWarning}</span>
+        </div>
+      )}
+
+      {/* Main chat stage */}
+      {phase === 'idle' && (
+        <section className="hw-glass flex flex-1 flex-col items-center justify-center overflow-y-auto rounded-[28px] p-5 text-center sm:p-8">
+          <span className="hw-surface-muted inline-flex h-14 w-14 items-center justify-center rounded-2xl">
+            <MessageSquareText size={26} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+          </span>
+          <h1 className="mt-4 text-2xl font-bold tracking-tight">Ready to talk?</h1>
+          <p className="mt-1.5 max-w-md text-sm hw-text-muted">
+            Pick up to 3 optional interests (auto-falls back to random after 15s) or match with any
+            verified WUBian right away.
+          </p>
+
+          <div className="mt-5 w-full max-w-md space-y-3 text-left">
+            <label htmlFor="interest-input" className="block text-xs font-semibold hw-text-muted">
+              Optional interests ({interests.length}/{MAX_INTERESTS})
+            </label>
+
+            <div className="flex gap-2">
+              <input
+                id="interest-input"
+                type="text"
+                maxLength={24}
+                value={interestInput}
+                disabled={interests.length >= MAX_INTERESTS}
+                onChange={(e) => setInterestInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addInterest(interestInput);
+                  }
+                }}
+                placeholder="e.g. cse, cricket, music..."
+                className="hw-input flex-1 rounded-2xl border px-3.5 py-2 text-sm"
+              />
+              <button
+                type="button"
+                disabled={interests.length >= MAX_INTERESTS || !interestInput.trim()}
+                onClick={() => addInterest(interestInput)}
+                className="inline-flex min-h-12 cursor-pointer items-center gap-1 rounded-2xl border px-4 text-xs font-semibold disabled:opacity-45"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+              >
+                <Plus size={15} aria-hidden="true" />
+                Add
+              </button>
+            </div>
+
+            {interests.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {interests.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
+                    style={{
+                      backgroundColor: 'var(--hw-accent)',
+                      color: 'var(--hw-accent-contrast)',
+                    }}
+                  >
+                    #{tag}
+                    <button
+                      type="button"
+                      onClick={() => removeInterest(tag)}
+                      aria-label={`Remove interest ${tag}`}
+                      className="cursor-pointer opacity-85 hover:opacity-100"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-1.5">
+              {SUGGESTED_INTERESTS.map((label) => {
+                const lower = label.toLowerCase();
+                const selected = interests.includes(lower);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    disabled={selected || interests.length >= MAX_INTERESTS}
+                    onClick={() => addInterest(lower)}
+                    className="hw-surface-muted cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-opacity hover:opacity-80 disabled:opacity-40"
+                  >
+                    + {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {inputError && (
+            <p role="alert" className="mt-3 text-xs font-medium" style={{ color: 'var(--hw-danger)' }}>
+              {inputError}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={handleFindMatch}
+            disabled={!socketConnected}
+            className="hw-btn-primary mt-6 inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full px-7 py-3 text-sm font-bold disabled:opacity-50"
+          >
+            <Search size={18} aria-hidden="true" />
+            {interests.length > 0 ? 'Match by Interests' : 'Find a Random WUBian'}
+          </button>
+        </section>
+      )}
+
+      {phase === 'searching' && (
+        <section className="hw-glass flex flex-1 flex-col items-center justify-center rounded-[28px] p-6 text-center sm:p-10">
+          <Loader2
+            size={34}
+            className="animate-spin"
+            style={{ color: 'var(--hw-accent)' }}
+            aria-hidden="true"
+          />
+          <h2 className="mt-4 text-xl font-bold">
+            {searchInterests.length > 0 && !interestFallbackActive
+              ? 'Matching shared interests...'
+              : 'Looking for a fellow WUBian...'}
+          </h2>
+          <p className="mt-1.5 max-w-md text-sm hw-text-muted">
+            {searchInterests.length > 0 && !interestFallbackActive
+              ? `Searching for: ${searchInterests.join(', ')}. Falls back to random chat after 15 seconds.`
+              : statusBanner || 'Hang tight — matching you as soon as another student joins.'}
+          </p>
+          <button
+            type="button"
+            onClick={handleCancelSearch}
+            className="mt-6 min-h-11 cursor-pointer rounded-full border px-6 py-2.5 text-sm font-semibold transition-opacity hover:opacity-80"
+            style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+          >
+            Cancel Search
+          </button>
+        </section>
+      )}
+
+      {(phase === 'chatting' || phase === 'ended') && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2">
+          {/* Scrollable message feed (ONLY this container scrolls; header, toolbar & input stay fixed) */}
+          <div
+            role="log"
+            aria-live="polite"
+            aria-label="Chat messages"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 py-2 sm:px-2"
+          >
+            {statusBanner && (
+              <div
+                className="hw-glass mx-auto max-w-md rounded-2xl px-3.5 py-2 text-center text-xs font-medium"
+                style={partnerReconnecting ? { color: 'var(--hw-warm)' } : undefined}
+              >
+                {statusBanner}
+              </div>
+            )}
+
+            {messages.length === 0 && phase === 'chatting' && (
+              <div className="py-10 text-center text-xs hw-text-muted">
+                Say hi! Swipe any message sideways to reply, or long-press to react.
+              </div>
+            )}
+
+            {messages.map((msg) => (
+              <ChatMessageRow
+                key={msg.id}
+                msg={msg}
+                partnerName={partnerName}
+                disabled={phase !== 'chatting'}
+                isHighlighted={highlightedMsgId === msg.id}
+                pickerOpen={openPickerMsgId === msg.id}
+                onOpenPicker={(id) => setOpenPickerMsgId(id)}
+                onClosePicker={() => setOpenPickerMsgId(null)}
+                onReply={handleSelectReply}
+                onReact={handleReact}
+                onScrollToMessage={handleScrollToMessage}
+              />
+            ))}
+
+            {partnerTyping && phase === 'chatting' && (
+              <div className="flex items-start">
+                <div className="hw-bubble-partner rounded-2xl px-3.5 py-2 text-xs italic hw-text-muted">
+                  {partnerName} is typing...
+                </div>
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Pinned bottom glass bar (stays cleanly above mobile keyboard) */}
+          {phase === 'ended' ? (
+            <div className="hw-glass-input flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[24px] px-4 py-3">
+              <span className="text-xs font-medium sm:text-sm hw-text-muted">
+                Conversation ended.
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPhase('idle')}
+                  className="min-h-10 cursor-pointer rounded-full border px-4 py-2 text-xs font-semibold sm:text-sm"
+                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                >
+                  Edit Interests
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFindMatch}
+                  disabled={!socketConnected}
+                  className="hw-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold disabled:opacity-50 sm:text-sm"
+                >
+                  <Search size={15} aria-hidden="true" />
+                  Find New Match
+                </button>
+              </div>
+            </div>
+          ) : (
+            <form
+              onSubmit={handleSendMessage}
+              className="hw-glass-input shrink-0 rounded-[24px] p-2.5 sm:p-3"
+            >
+              {/* Quoted reply preview above input */}
+              {replyingTo && (
+                <div
+                  className="hw-pop-in mb-2 flex items-center justify-between gap-2 rounded-2xl border-l-3 px-3 py-2 text-xs"
+                  style={{
+                    borderLeftColor: 'var(--hw-accent)',
+                    backgroundColor: 'var(--hw-surface-muted)',
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className="flex items-center gap-1 font-semibold"
+                      style={{ color: 'var(--hw-accent)' }}
+                    >
+                      <Reply size={12} aria-hidden="true" />
+                      <span>
+                        Replying to {replyingTo.sender === 'me' ? 'yourself' : partnerName}
+                      </span>
+                    </div>
+                    <p className="truncate hw-text-muted">{replyingTo.text}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReplyingTo(null)}
+                    aria-label="Cancel reply"
+                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full hw-text-muted hover:opacity-80"
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              {inputError && (
+                <div
+                  role="alert"
+                  className="mb-2 flex items-center gap-1.5 px-1 text-xs font-medium"
+                  style={{ color: 'var(--hw-danger)' }}
+                >
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <span>{inputError}</span>
+                </div>
+              )}
+
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label htmlFor="chat-composer" className="visually-hidden">
+                    Write a message
+                  </label>
+                  <textarea
+                    ref={inputRef}
+                    id="chat-composer"
+                    name="message"
+                    rows={1}
+                    maxLength={MAX_MESSAGE_LENGTH}
+                    value={draft}
+                    onChange={(e) => handleDraftChange(e.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                    placeholder="Message... (Enter to send)"
+                    enterKeyHint="send"
+                    className="hw-input block w-full resize-none rounded-2xl border px-3.5 py-2.5"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!socketConnected || draft.trim().length === 0}
+                  aria-label="Send message"
+                  className="hw-btn-primary inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl disabled:opacity-45"
+                >
+                  <Send size={18} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] hw-text-muted">
+                <span>Swipe to reply · Long-press to react</span>
+                <span>
+                  {draft.length}/{MAX_MESSAGE_LENGTH}
+                </span>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      <ReportDialog
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        onReported={(res) => {
+          if (res?.blocked) {
+            setPhase('ended');
+            setCanSafetyAct(false);
+            setReplyingTo(null);
+            setStatusBanner('Report submitted and user blocked.');
+          }
+        }}
+      />
+
+      <BlockConfirmDialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} />
+    </div>
+  );
+}

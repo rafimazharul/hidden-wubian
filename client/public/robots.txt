@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Allow: /about
+Allow: /rules
+Allow: /privacy
+Disallow: /api/
+Disallow: /chat
+Disallow: /friends
+Disallow: /gate
+
+Sitemap: https://hiddenwubian.vercel.app/sitemap.xml

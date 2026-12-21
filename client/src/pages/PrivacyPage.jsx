@@ -1,0 +1,53 @@
+export function PrivacyPage() {
+  return (
+    <article className="hw-glass mx-auto max-w-2xl rounded-[28px] p-6 sm:p-8 space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">Privacy Policy</h1>
+        <p className="mt-1 text-sm hw-text-muted">
+          Short, plain-language summary of how Hidden WUBian protects your anonymity.
+        </p>
+      </div>
+
+      <section className="space-y-2 text-sm leading-relaxed">
+        <h2 className="text-base font-bold">1. What We Do Not Collect</h2>
+        <p>
+          We never ask for your real name, university ID, email address, phone number, or social
+          media profiles. There are no user accounts or passwords for students.
+        </p>
+      </section>
+
+      <section className="space-y-2 text-sm leading-relaxed">
+        <h2 className="text-base font-bold">2. Anonymous Browser Identity & Trade-Off</h2>
+        <p>
+          Your browser receives a random anonymous ID stored in a secure <code>HttpOnly</code>{' '}
+          cookie. Because there are no accounts:
+        </p>
+        <p className="hw-surface-muted rounded-2xl p-4 text-sm">
+          <strong>Important Privacy Trade-Off:</strong> Clearing browser data/cookies, using private
+          or incognito mode, or switching to another device/browser creates a brand-new anonymous
+          identity. Your previous friendships and block list will <strong>not</strong> carry over,
+          which means someone you previously blocked could be matched with you again under your new
+          identity.
+        </p>
+      </section>
+
+      <section className="space-y-2 text-sm leading-relaxed">
+        <h2 className="text-base font-bold">3. Chat Messages & Reports</h2>
+        <p>
+          Random chats and friend chats are kept in temporary server memory only — chat history is
+          not stored in our database. Only if a chat is reported are the last 20 messages saved for
+          admin safety review, and that evidence is automatically deleted after 30 days. Admins
+          cannot read unreported chats.
+        </p>
+      </section>
+
+      <section className="space-y-2 text-sm leading-relaxed">
+        <h2 className="text-base font-bold">4. Aggregate Analytics</h2>
+        <p>
+          We keep compact daily, weekly, and monthly totals (such as approximate unique visitors
+          counted by anonymous cookie ID and total chats started) instead of raw browsing logs.
+        </p>
+      </section>
+    </article>
+  );
+}
