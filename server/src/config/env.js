@@ -11,8 +11,17 @@ dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';
 
-const rawAdminHash = (process.env.ADMIN_PASSWORD_HASH || '').trim();
-const cleanedAdminHash = rawAdminHash.replace(/^ADMIN_PASSWORD_HASH=/i, '').trim();
+function stripQuotes(str) {
+  const s = String(str || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+const rawAdminHash = stripQuotes(process.env.ADMIN_PASSWORD_HASH);
+const cleanedAdminHash = stripQuotes(rawAdminHash.replace(/^ADMIN_PASSWORD_HASH=/i, ''));
+const cleanedAdminEmail = stripQuotes(process.env.ADMIN_EMAIL).toLowerCase();
 
 const defaultOrigin = isProd ? 'https://hiddenwubian.vercel.app' : 'http://localhost:5173';
 const rawOrigins = (process.env.CLIENT_ORIGIN || defaultOrigin).trim();
@@ -31,7 +40,7 @@ export const env = {
     process.env.DEFAULT_CAMPUS_QUESTION || 'What is the short name of our university?'
   ).trim(),
   defaultCampusAnswer: (process.env.DEFAULT_CAMPUS_ANSWER || 'wub').trim(),
-  adminEmail: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
+  adminEmail: cleanedAdminEmail,
   adminPasswordHash: cleanedAdminHash,
   clientOrigin: allowedOrigins[0] || defaultOrigin,
   allowedOrigins,

@@ -44,6 +44,9 @@ async function start() {
 
   httpServer.listen(env.port, () => {
     console.log(`[SERVER] Hidden WUBian listening on http://localhost:${env.port} (${env.nodeEnv})`);
+    console.log(
+      `[ADMIN] Config check: hasEmail=${Boolean(env.adminEmail)}, hasHash=${Boolean(env.adminPasswordHash)}, validBcryptPrefix=${env.adminPasswordHash.startsWith('$2')}`
+    );
   });
 
   const shutdown = async (signal) => {
