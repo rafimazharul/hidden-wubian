@@ -13,21 +13,34 @@ export function Layout({ children }) {
   const location = useLocation();
   const isChatRoute = location.pathname === '/chat';
   const isArchiveRoute = location.pathname.startsWith('/archive');
-  const [chatShellHeight, setChatShellHeight] = useState(null);
+  const [iosViewport, setIosViewport] = useState(null);
 
-  // Lock /chat to exact visual viewport height so header, chat toolbar & composer never scroll out of view
+  // Android Chrome handles keyboard cleanly via interactive-widget=resizes-content + inset-0.
+  // Only apply visualViewport top/height when visualViewport diverges from layout viewport (iOS Safari).
   useEffect(() => {
     if (!isChatRoute || typeof window === 'undefined' || !window.visualViewport) {
-      setChatShellHeight(null);
+      setIosViewport(null);
       return undefined;
     }
     const vv = window.visualViewport;
-    const syncHeight = () => {
-      setChatShellHeight(Math.floor(vv.height));
+    const syncViewport = () => {
+      const diverged = Math.abs(window.innerHeight - vv.height) > 80 || vv.offsetTop > 0;
+      if (diverged) {
+        setIosViewport({
+          top: Math.max(0, Math.floor(vv.offsetTop)),
+          height: Math.floor(vv.height),
+        });
+      } else {
+        setIosViewport(null);
+      }
     };
-    syncHeight();
-    vv.addEventListener('resize', syncHeight);
-    return () => vv.removeEventListener('resize', syncHeight);
+    syncViewport();
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', syncViewport);
+    return () => {
+      vv.removeEventListener('resize', syncViewport);
+      vv.removeEventListener('scroll', syncViewport);
+    };
   }, [isChatRoute]);
 
   const navClass = ({ isActive }) =>
@@ -50,12 +63,12 @@ export function Layout({ children }) {
     <div
       className={
         isChatRoute
-          ? 'fixed inset-x-0 top-0 flex flex-col overflow-hidden'
+          ? 'fixed inset-0 flex flex-col overflow-hidden'
           : 'relative flex min-h-dvh flex-col'
       }
       style={
-        isChatRoute
-          ? { height: chatShellHeight ? `${chatShellHeight}px` : '100dvh' }
+        isChatRoute && iosViewport
+          ? { top: `${iosViewport.top}px`, bottom: 'auto', height: `${iosViewport.height}px` }
           : undefined
       }
     >
@@ -147,7 +160,7 @@ export function Layout({ children }) {
       )}
 
       {isChatRoute ? (
-        <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden px-2.5 pt-2 pb-2 sm:px-4 sm:pt-2.5 sm:pb-3">
+        <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden px-2 pt-1.5 pb-1.5 sm:px-4 sm:pt-2.5 sm:pb-3">
           {children}
         </main>
       ) : (

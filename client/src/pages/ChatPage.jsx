@@ -18,6 +18,7 @@ import {
   Sparkles,
   Plus,
   Reply,
+  ChevronDown,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
@@ -71,10 +72,15 @@ export function ChatPage() {
   const [friendBusy, setFriendBusy] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  // Sticky chat controls bar: hidden by default during active chat, revealed smoothly when scrolling up (or tapping the mini pill)
+  const [controlsVisible, setControlsVisible] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
 
   const typingTimerRef = useRef(null);
   const highlightTimerRef = useRef(null);
   const isTypingSentRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
+  const messagesScrollRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -88,10 +94,12 @@ export function ChatPage() {
     if (phase === 'chatting') {
       setReplyingTo(null);
       setOpenPickerMsgId(null);
-      setTimeout(() => inputRef.current?.focus(), 60);
+      setControlsVisible(false);
+      lastScrollTopRef.current = 0;
     } else {
       setReplyingTo(null);
       setOpenPickerMsgId(null);
+      setControlsVisible(true);
     }
   }, [phase, chatMeta.chatId]);
 
@@ -117,6 +125,21 @@ export function ChatPage() {
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [openPickerMsgId]);
+
+  function handleMessagesScroll(e) {
+    if (phase !== 'chatting') return;
+    const currentTop = e.currentTarget.scrollTop;
+    const prevTop = lastScrollTopRef.current;
+    const delta = currentTop - prevTop;
+
+    // Reveal sticky controls when user scrolls UP slightly; hide again when scrolling back DOWN
+    if (delta < -8) {
+      setControlsVisible(true);
+    } else if (delta > 12) {
+      setControlsVisible(false);
+    }
+    lastScrollTopRef.current = currentTop;
+  }
 
   function stopTypingSignal() {
     if (typingTimerRef.current) {
@@ -304,6 +327,7 @@ export function ChatPage() {
     const pendingReply = replyingTo;
     setDraft('');
     setReplyingTo(null);
+    setControlsVisible(false);
     setInputError('');
     setModerationWarning('');
 
@@ -380,157 +404,167 @@ export function ChatPage() {
   const isFriendChat = chatMeta.type === 'friend';
   const partnerName = isFriendChat ? chatMeta.partnerLabel || 'Friend' : 'Stranger';
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-      {/* Fixed glass chat toolbar (never scrolls out of view) */}
-      <div className="hw-glass z-20 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            {socketConnected ? (
-              <Wifi size={15} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
-            ) : (
-              <WifiOff size={15} style={{ color: 'var(--hw-warm)' }} aria-hidden="true" />
-            )}
-            <span>
-              {socketConnected
-                ? `${onlineCount} online`
-                : serverWaking
-                  ? 'Waking up server...'
-                  : hasConnectedOnce
-                    ? 'Reconnecting...'
-                    : 'Connecting...'}
-            </span>
+  const statusText = socketConnected
+    ? `${onlineCount} online`
+    : serverWaking
+      ? 'Waking up server...'
+      : hasConnectedOnce
+        ? 'Reconnecting...'
+        : 'Connecting...';
+
+  const renderControlsBar = (isStickyOverlay = false) => (
+    <div
+      className={`hw-glass flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 ${
+        isStickyOverlay ? 'w-full' : 'shrink-0'
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm">
+        <span className="inline-flex items-center gap-1.5 font-semibold">
+          {socketConnected ? (
+            <Wifi size={15} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+          ) : (
+            <WifiOff size={15} style={{ color: 'var(--hw-warm)' }} aria-hidden="true" />
+          )}
+          <span>{statusText}</span>
+        </span>
+        {phase === 'chatting' && (
+          <span className="hw-surface-muted rounded-full px-2.5 py-0.5 text-xs font-medium">
+            {isFriendChat ? `Friend · ${partnerName}` : 'Random 1-to-1'}
           </span>
-          {phase === 'chatting' && (
-            <span className="hw-surface-muted rounded-full px-2.5 py-0.5 text-xs font-medium">
-              {isFriendChat ? `Friend · ${partnerName}` : 'Random 1-to-1'}
-            </span>
-          )}
-          {phase === 'chatting' && chatMeta.sharedInterests?.length > 0 && (
-            <span
-              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold hw-surface-muted"
-              style={{ color: 'var(--hw-accent)' }}
+        )}
+        {phase === 'chatting' && chatMeta.sharedInterests?.length > 0 && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold hw-surface-muted"
+            style={{ color: 'var(--hw-accent)' }}
+          >
+            <Sparkles size={11} aria-hidden="true" />
+            {chatMeta.sharedInterests.join(', ')}
+          </span>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(phase === 'chatting' || (phase === 'ended' && canSafetyAct)) && (
+          <>
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+              style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-warm)' }}
             >
-              <Sparkles size={11} aria-hidden="true" />
-              {chatMeta.sharedInterests.join(', ')}
-            </span>
-          )}
-        </div>
+              <Flag size={13} aria-hidden="true" />
+              <span>Report</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleOneTapBlock}
+              disabled={blocking}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-50"
+              style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+            >
+              <ShieldBan size={13} aria-hidden="true" />
+              <span>{blocking ? 'Blocking...' : 'Block'}</span>
+            </button>
+          </>
+        )}
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(phase === 'chatting' || (phase === 'ended' && canSafetyAct)) && (
-            <>
+        {phase === 'chatting' && (
+          <>
+            {!isFriendChat && (
               <button
                 type="button"
-                onClick={() => setReportOpen(true)}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-warm)' }}
-              >
-                <Flag size={13} aria-hidden="true" />
-                <span>Report</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOneTapBlock}
-                disabled={blocking}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-50"
-                style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
-              >
-                <ShieldBan size={13} aria-hidden="true" />
-                <span>{blocking ? 'Blocking...' : 'Block'}</span>
-              </button>
-            </>
-          )}
-
-          {phase === 'chatting' && (
-            <>
-              {!isFriendChat && (
-                <button
-                  type="button"
-                  onClick={handleNextChat}
-                  className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
-                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-                >
-                  <SkipForward size={14} aria-hidden="true" />
-                  <span>Next</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleEndChat}
+                onClick={handleNextChat}
                 className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
                 style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
               >
-                <Square size={12} aria-hidden="true" />
-                <span>End</span>
+                <SkipForward size={14} aria-hidden="true" />
+                <span>Next</span>
               </button>
-            </>
-          )}
-        </div>
+            )}
+            <button
+              type="button"
+              onClick={handleEndChat}
+              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+              style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+            >
+              <Square size={12} aria-hidden="true" />
+              <span>End</span>
+            </button>
+          </>
+        )}
       </div>
+    </div>
+  );
 
-      {/* Add Friend progress / unlock strip inside random chat */}
-      {phase === 'chatting' && !isFriendChat && (
-        <div className="hw-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs">
-          {friendStatus === 'friends' ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold" style={{ color: 'var(--hw-accent)' }}>
-                You are friends! Reconnect anytime from Friends.
-              </span>
-              <Link to="/friends" className="font-semibold underline" style={{ color: 'var(--hw-accent)' }}>
-                Open Friends
-              </Link>
-            </div>
-          ) : friendStatus === 'received' ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold">Your partner sent a friend request!</span>
-              <div className="flex items-center gap-1.5">
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
+      {/* Outside active chat, show the standard top status/actions bar */}
+      {phase !== 'chatting' && renderControlsBar(false)}
+
+      {/* Add Friend bar: compact when unlocked/requested, subtle when locked */}
+      {phase === 'chatting' &&
+        !isFriendChat &&
+        (friendUnlocked || friendStatus !== 'none' || !composerFocused) && (
+          <div className="hw-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-1.5 text-xs">
+            {friendStatus === 'friends' ? (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold" style={{ color: 'var(--hw-accent)' }}>
+                  You are friends! Reconnect anytime from Friends.
+                </span>
+                <Link to="/friends" className="font-semibold underline" style={{ color: 'var(--hw-accent)' }}>
+                  Open Friends
+                </Link>
+              </div>
+            ) : friendStatus === 'received' ? (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold">Your partner sent a friend request!</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={friendBusy}
+                    onClick={() => handleRespondFriendRequest(true)}
+                    className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+                  >
+                    <Check size={13} aria-hidden="true" />
+                    Accept
+                  </button>
+                  <button
+                    type="button"
+                    disabled={friendBusy}
+                    onClick={() => handleRespondFriendRequest(false)}
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
+                    style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                  >
+                    <X size={13} aria-hidden="true" />
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ) : friendStatus === 'sent' ? (
+              <span className="hw-text-muted">Friend request sent — waiting for partner to accept...</span>
+            ) : friendUnlocked ? (
+              <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                <span className="font-medium" style={{ color: 'var(--hw-accent)' }}>
+                  Add Friend unlocked! (10+ messages each)
+                </span>
                 <button
                   type="button"
                   disabled={friendBusy}
-                  onClick={() => handleRespondFriendRequest(true)}
-                  className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+                  onClick={handleSendFriendRequest}
+                  className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold"
                 >
-                  <Check size={13} aria-hidden="true" />
-                  Accept
-                </button>
-                <button
-                  type="button"
-                  disabled={friendBusy}
-                  onClick={() => handleRespondFriendRequest(false)}
-                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
-                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-                >
-                  <X size={13} aria-hidden="true" />
-                  Decline
+                  <UserPlus size={13} aria-hidden="true" />
+                  Add Friend
                 </button>
               </div>
-            </div>
-          ) : friendStatus === 'sent' ? (
-            <span className="hw-text-muted">Friend request sent — waiting for partner to accept...</span>
-          ) : friendUnlocked ? (
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
-              <span className="font-medium" style={{ color: 'var(--hw-accent)' }}>
-                Add Friend unlocked! (10+ messages each)
+            ) : (
+              <span className="hw-text-muted">
+                Friend unlock: You {Math.min(myMessageCount, 10)}/10 · Partner{' '}
+                {Math.min(partnerMessageCount, 10)}/10
               </span>
-              <button
-                type="button"
-                disabled={friendBusy}
-                onClick={handleSendFriendRequest}
-                className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold"
-              >
-                <UserPlus size={13} aria-hidden="true" />
-                Add Friend
-              </button>
-            </div>
-          ) : (
-            <span className="hw-text-muted">
-              Friend unlock: You {Math.min(myMessageCount, 10)}/10 · Partner{' '}
-              {Math.min(partnerMessageCount, 10)}/10
-            </span>
-          )}
-        </div>
-      )}
+            )}
+          </div>
+        )}
 
       {!socketConnected && (hasConnectedOnce || serverWaking) && (
         <div
@@ -697,13 +731,56 @@ export function ChatPage() {
       )}
 
       {(phase === 'chatting' || phase === 'ended') && (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-          {/* Scrollable message feed (ONLY this container scrolls; header, toolbar & input stay fixed) */}
+        <div className="relative flex min-h-0 flex-1 flex-col gap-1.5">
+          {/* Auto-hiding sticky glass controls bar during active chat:
+              Hidden by default for a clean view; slides in smoothly when scrolling up (or tapping mini pill) */}
+          {phase === 'chatting' && (
+            <>
+              <div
+                aria-hidden={!controlsVisible}
+                className="pointer-events-none absolute inset-x-0 top-0 z-20 transition-all duration-200 ease-out"
+                style={{
+                  transform: controlsVisible ? 'translateY(0)' : 'translateY(-115%)',
+                  opacity: controlsVisible ? 1 : 0,
+                }}
+              >
+                <div className={controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'}>
+                  {renderControlsBar(true)}
+                </div>
+              </div>
+
+              {!controlsVisible && (
+                <div className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setControlsVisible(true)}
+                    aria-label="Show chat controls (Next, End, Report, Block)"
+                    className="hw-glass pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold hw-text-muted transition-opacity hover:opacity-100"
+                  >
+                    <span
+                      className="h-1.5 w-1.5 rounded-full"
+                      style={{
+                        backgroundColor: socketConnected ? 'var(--hw-accent)' : 'var(--hw-warm)',
+                      }}
+                    />
+                    <span>{statusText}</span>
+                    <span>·</span>
+                    <span>Controls</span>
+                    <ChevronDown size={12} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Scrollable message feed */}
           <div
+            ref={messagesScrollRef}
+            onScroll={handleMessagesScroll}
             role="log"
             aria-live="polite"
             aria-label="Chat messages"
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 py-2 sm:px-2"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-8 pb-2 sm:px-2"
           >
             {statusBanner && (
               <div
@@ -747,9 +824,9 @@ export function ChatPage() {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Pinned bottom glass bar (stays cleanly above mobile keyboard) */}
+          {/* Compact pinned glass composer that hugs the mobile keyboard cleanly */}
           {phase === 'ended' ? (
-            <div className="hw-glass-input flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[24px] px-4 py-3">
+            <div className="hw-glass-input flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[22px] px-4 py-2.5">
               <span className="text-xs font-medium sm:text-sm hw-text-muted">
                 Conversation ended.
               </span>
@@ -776,12 +853,12 @@ export function ChatPage() {
           ) : (
             <form
               onSubmit={handleSendMessage}
-              className="hw-glass-input shrink-0 rounded-[24px] p-2.5 sm:p-3"
+              className="hw-glass-input shrink-0 rounded-[22px] p-2 sm:p-2.5"
             >
               {/* Quoted reply preview above input */}
               {replyingTo && (
                 <div
-                  className="hw-pop-in mb-2 flex items-center justify-between gap-2 rounded-2xl border-l-3 px-3 py-2 text-xs"
+                  className="hw-pop-in mb-1.5 flex items-center justify-between gap-2 rounded-2xl border-l-3 px-3 py-1.5 text-xs"
                   style={{
                     borderLeftColor: 'var(--hw-accent)',
                     backgroundColor: 'var(--hw-surface-muted)',
@@ -813,7 +890,7 @@ export function ChatPage() {
               {inputError && (
                 <div
                   role="alert"
-                  className="mb-2 flex items-center gap-1.5 px-1 text-xs font-medium"
+                  className="mb-1.5 flex items-center gap-1.5 px-1 text-xs font-medium"
                   style={{ color: 'var(--hw-danger)' }}
                 >
                   <AlertTriangle size={14} aria-hidden="true" />
@@ -833,29 +910,37 @@ export function ChatPage() {
                     rows={1}
                     maxLength={MAX_MESSAGE_LENGTH}
                     value={draft}
+                    onFocus={() => {
+                      setComposerFocused(true);
+                      setControlsVisible(false);
+                    }}
+                    onBlur={() => setComposerFocused(false)}
                     onChange={(e) => handleDraftChange(e.target.value)}
                     onKeyDown={handleComposerKeyDown}
-                    placeholder="Message... (Enter to send)"
+                    placeholder="Message..."
                     enterKeyHint="send"
                     className="hw-input block w-full resize-none rounded-2xl border px-3.5 py-2.5"
+                    style={{ minHeight: '44px' }}
                   />
                 </div>
                 <button
                   type="submit"
                   disabled={!socketConnected || draft.trim().length === 0}
                   aria-label="Send message"
-                  className="hw-btn-primary inline-flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-2xl disabled:opacity-45"
+                  className="hw-btn-primary inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl disabled:opacity-45"
                 >
-                  <Send size={18} aria-hidden="true" />
+                  <Send size={17} aria-hidden="true" />
                 </button>
               </div>
 
-              <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] hw-text-muted">
-                <span>Swipe to reply · Tap a message to react</span>
-                <span>
-                  {draft.length}/{MAX_MESSAGE_LENGTH}
-                </span>
-              </div>
+              {!composerFocused && (
+                <div className="mt-1 flex items-center justify-between px-1 text-[11px] hw-text-muted">
+                  <span>Swipe to reply · Tap a message to react</span>
+                  <span>
+                    {draft.length}/{MAX_MESSAGE_LENGTH}
+                  </span>
+                </div>
+              )}
             </form>
           )}
         </div>
