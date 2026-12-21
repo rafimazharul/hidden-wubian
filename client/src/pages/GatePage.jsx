@@ -33,7 +33,7 @@ export function GatePage() {
       return;
     }
     if (!isAdult) {
-      setError('You must confirm that you are 18 years or older to enter.');
+      setError('Please confirm that you agree to follow the Community Rules to enter.');
       adultRef.current?.focus();
       return;
     }
@@ -111,7 +111,7 @@ export function GatePage() {
           </span>
           <div>
             <h1 className="text-xl font-bold tracking-tight">Campus Gate</h1>
-            <p className="text-xs hw-text-muted">Quick verification for WUB students (18+)</p>
+            <p className="text-xs hw-text-muted">Quick verification for WUB students</p>
           </div>
         </div>
 
@@ -160,7 +160,7 @@ export function GatePage() {
                 className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer"
               />
               <label htmlFor="age-confirm" className="cursor-pointer text-sm leading-snug">
-                I confirm that I am <strong>18 years or older</strong> and agree to follow the{' '}
+                I confirm that I am a <strong>university student</strong> and agree to follow the{' '}
                 <Link to="/rules" className="underline" style={{ color: 'var(--hw-accent)' }}>
                   Community Rules
                 </Link>

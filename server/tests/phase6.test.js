@@ -105,9 +105,21 @@ test('Prerendered SEO build outputs valid static HTML, unique metadata, JSON-LD,
   assert.equal(titles.size, publicFiles.length, 'Each public page must have a unique <title>');
   assert.equal(descriptions.size, publicFiles.length, 'Each public page must have a unique meta description');
 
-  // Private SPA shell must be noindex
-  const appShell = fs.readFileSync(path.join(CLIENT_DIST, 'app.html'), 'utf8');
-  assert.ok(appShell.includes('name="robots" content="noindex, nofollow"'));
+  // Private SPA shells & custom 404 page must exist and be noindex
+  for (const priv of [
+    'app.html',
+    'gate/index.html',
+    'chat/index.html',
+    'friends/index.html',
+    'archive/index.html',
+    'archive/dashboard/index.html',
+    '404.html',
+  ]) {
+    const html = fs.readFileSync(path.join(CLIENT_DIST, priv), 'utf8');
+    assert.ok(html.includes('name="robots" content="noindex, nofollow"'), `Expected noindex in ${priv}`);
+  }
+  const notFoundPage = fs.readFileSync(path.join(CLIENT_DIST, '404.html'), 'utf8');
+  assert.ok(notFoundPage.includes('404'), 'Expected custom 404 markup in 404.html');
 
   // robots.txt and sitemap.xml must NOT mention /archive
   const robotsTxt = fs.readFileSync(path.join(CLIENT_DIST, 'robots.txt'), 'utf8');

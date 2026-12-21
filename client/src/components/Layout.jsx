@@ -155,7 +155,7 @@ export function Layout({ children }) {
           <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-7 sm:py-12">{children}</main>
           <footer className="py-6 text-center text-xs hw-text-muted">
             <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
-              <span>Hidden WUBian — 18+ Campus Students Only</span>
+              <span>Hidden WUBian — Campus Students Only</span>
               <div className="flex items-center gap-4">
                 <Link to="/about" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   About

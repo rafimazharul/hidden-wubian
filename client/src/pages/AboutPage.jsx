@@ -15,12 +15,12 @@ export function AboutPage() {
         <h2 className="text-base font-bold">What is Hidden WUBian?</h2>
         <p>
           <strong>Hidden WUBian</strong> is a free, text-only one-to-one anonymous chat website
-          designed specifically for university students (18+). Instead of public feeds, noisy group
+          designed specifically for university students. Instead of public feeds, noisy group
           chats, or social media profiles, Hidden WUBian lets two fellow students have a calm,
           private conversation without sharing their real name, student ID, email, or phone number.
         </p>
         <p lang="bn" className="hw-surface-muted rounded-2xl p-4 leading-relaxed">
-          <strong>হিডেন উবিয়ান (Hidden WUBian) কী?</strong> এটি বিশ্ববিদ্যালয়ের শিক্ষার্থীদের (১৮+)
+          <strong>হিডেন উবিয়ান (Hidden WUBian) কী?</strong> এটি বিশ্ববিদ্যালয়ের শিক্ষার্থীদের
           জন্য তৈরি একটি ফ্রি, সম্পূর্ণ অ্যানোনিমাস ওয়ান-টু-ওয়ান টেক্সট চ্যাট ওয়েবসাইট। এখানে কোনো
           ইমেইল, ফোন নম্বর বা অ্যাকাউন্ট খুলতে হয় না—একটি সহজ ক্যাম্পাস প্রশ্নের উত্তর দিয়েই অন্য
           একজন শিক্ষার্থীর সাথে নিরাপদে ও শান্ত পরিবেশে কথা বলা যায়।

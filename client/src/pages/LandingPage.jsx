@@ -82,7 +82,7 @@ export function LandingPage() {
         </div>
 
         <p className="mt-5 text-xs hw-text-muted">
-          18+ campus students only · Answer one quick campus question to enter
+          Campus students only · Answer one quick campus question to enter
         </p>
       </section>
 
@@ -95,7 +95,7 @@ export function LandingPage() {
           automatic fallback after 15 seconds. Normal chats are never saved to a database.
         </p>
         <p lang="bn" className="hw-surface-muted rounded-2xl p-4 text-sm leading-relaxed">
-          <strong>Hidden WUBian (হিডেন উবিয়ান)</strong> হলো বিশ্ববিদ্যালয়ের শিক্ষার্থীদের (১৮+)
+          <strong>Hidden WUBian (হিডেন উবিয়ান)</strong> হলো বিশ্ববিদ্যালয়ের শিক্ষার্থীদের
           জন্য সম্পূর্ণ ফ্রি ও অ্যানোনিমাস ওয়ান-টু-ওয়ান টেক্সট চ্যাট প্ল্যাটফর্ম। কোনো ইমেইল, ফোন
           নম্বর বা অ্যাকাউন্ট ছাড়াই ক্যাম্পাসের আরেকজন শিক্ষার্থীর সাথে নিরাপদে কথা বলুন।
         </p>

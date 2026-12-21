@@ -17,7 +17,7 @@ export const PAGE_META = {
   '/': {
     title: 'Hidden WUBian — Anonymous 1-to-1 Campus Text Chat',
     description:
-      'Hidden WUBian is a free anonymous 1-to-1 text chat for campus students (18+). No email, no account, optional interest matching, and zero stored chat logs.',
+      'Hidden WUBian is a free anonymous 1-to-1 text chat for campus students. No email, no account, optional interest matching, and zero stored chat logs.',
     canonical: `${SITE_URL}/`,
     robots: 'index, follow',
     prerender: true,
@@ -33,7 +33,7 @@ export const PAGE_META = {
   '/rules': {
     title: 'Community Rules — Hidden WUBian',
     description:
-      'Read the Hidden WUBian community rules for respectful 18+ anonymous campus chat, moderation filtering in Bangla and English, and 30-day report evidence policy.',
+      'Read the Hidden WUBian community rules for respectful anonymous campus chat, moderation filtering in Bangla and English, and 30-day report evidence policy.',
     canonical: `${SITE_URL}/rules`,
     robots: 'index, follow',
     prerender: true,
@@ -48,7 +48,7 @@ export const PAGE_META = {
   },
   '/gate': {
     title: 'Campus Gate — Hidden WUBian',
-    description: 'Verify campus access and 18+ eligibility to enter Hidden WUBian.',
+    description: 'Verify campus access to enter Hidden WUBian.',
     canonical: `${SITE_URL}/gate`,
     robots: 'noindex, nofollow',
     prerender: false,

@@ -11,7 +11,19 @@
       ]
     },
     {
-      "source": "/(chat|friends|gate)",
+      "source": "/chat",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/friends",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/gate",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
@@ -39,10 +51,6 @@
     {
       "source": "/api/:path*",
       "destination": "https://hidden-wubian-api.onrender.com/api/:path*"
-    },
-    {
-      "source": "/(chat|friends|gate|archive|archive/.*)",
-      "destination": "/app.html"
     }
   ]
 }

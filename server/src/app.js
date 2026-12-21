@@ -185,11 +185,11 @@ export function createApp({
 
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/socket.io')) return next();
-      const appShellPath = path.join(CLIENT_DIST_DIR, 'app.html');
-      const fallbackFile = fs.existsSync(appShellPath)
-        ? appShellPath
-        : path.join(CLIENT_DIST_DIR, 'index.html');
-      return res.sendFile(fallbackFile);
+      const notFoundPath = path.join(CLIENT_DIST_DIR, '404.html');
+      if (fs.existsSync(notFoundPath)) {
+        return res.status(404).sendFile(notFoundPath);
+      }
+      return res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
     });
   }
 

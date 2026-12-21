@@ -4,14 +4,14 @@ export function RulesPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Community Rules</h1>
         <p className="mt-1 text-sm hw-text-muted">
-          Hidden WUBian is a respectful, 18+ text-only space for students of our university.
+          Hidden WUBian is a respectful, text-only space for students of our university.
         </p>
       </div>
 
       <ol className="list-decimal space-y-3 pl-5 text-sm leading-relaxed">
         <li>
-          <strong>Adults (18+) & Campus Students Only:</strong> You must be at least 18 years old
-          and pass the campus verification question.
+          <strong>Campus Students Only:</strong> This platform is for university students who pass
+          the campus verification question.
         </li>
         <li>
           <strong>Be Respectful:</strong> Harassment, hate speech, sexual harassment, threats, and

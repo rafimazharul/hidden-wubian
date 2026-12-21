@@ -64,7 +64,7 @@ async function run() {
   const ssrEntryPath = path.join(SSR_DIR, 'entry-prerender.js');
   const { renderRoute } = await import(pathToFileURL(ssrEntryPath).href);
 
-  // 1. Prerender public SEO pages to real static HTML (readable with JS disabled)
+  // 1. Prerender public SEO pages to real static HTML (readable without JS)
   const publicRoutes = [
     { url: '/', outFile: path.join(DIST_DIR, 'index.html'), includeJsonLd: true },
     { url: '/about', outFile: path.join(DIST_DIR, 'about', 'index.html'), includeJsonLd: true },
@@ -86,20 +86,46 @@ async function run() {
     console.log(`[PRERENDER] Built ${path.relative(DIST_DIR, route.outFile)} (${route.url})`);
   }
 
-  // 2. Emit noindex SPA shell (app.html) for private/interactive routes (/chat, /friends, /gate, /archive*)
+  // 2. Emit noindex SPA shells directly for every private/interactive route so Vercel serves them reliably with 200 OK
   const appShellMeta = {
     title: 'Hidden WUBian',
     description: 'Anonymous 1-to-1 campus chat.',
     canonical: 'https://hiddenwubian.vercel.app/',
     robots: 'noindex, nofollow',
   };
-  const appHtml = template
+  const noindexShellHtml = template
     .replace('<!--app-head-->', buildHeadTags(appShellMeta, { includeJsonLd: false }))
     .replace('<!--app-html-->', '');
-  fs.writeFileSync(path.join(DIST_DIR, 'app.html'), appHtml, 'utf8');
-  console.log('[PRERENDER] Built app.html (noindex shell for private/interactive routes)');
 
-  // 3. Remove temporary SSR build artifacts
+  const privateShellFiles = [
+    path.join(DIST_DIR, 'app.html'),
+    path.join(DIST_DIR, 'gate', 'index.html'),
+    path.join(DIST_DIR, 'chat', 'index.html'),
+    path.join(DIST_DIR, 'friends', 'index.html'),
+    path.join(DIST_DIR, 'archive', 'index.html'),
+    path.join(DIST_DIR, 'archive', 'dashboard', 'index.html'),
+  ];
+
+  for (const filePath of privateShellFiles) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, noindexShellHtml, 'utf8');
+  }
+  console.log('[PRERENDER] Built noindex shells for /gate, /chat, /friends, /archive, /archive/dashboard');
+
+  // 3. Prerender our custom interactive 404 error page into dist/404.html (Vercel serves with true HTTP 404!)
+  const notFoundMeta = {
+    title: 'Page Not Found — Hidden WUBian',
+    description: 'This page could not be found on Hidden WUBian.',
+    canonical: 'https://hiddenwubian.vercel.app/',
+    robots: 'noindex, nofollow',
+  };
+  const notFoundHtml = template
+    .replace('<!--app-head-->', buildHeadTags(notFoundMeta, { includeJsonLd: false }))
+    .replace('<!--app-html-->', renderRoute('/not-found-404'));
+  fs.writeFileSync(path.join(DIST_DIR, '404.html'), notFoundHtml, 'utf8');
+  console.log('[PRERENDER] Built custom 404.html');
+
+  // 4. Clean up temporary SSR bundle
   fs.rmSync(SSR_DIR, { recursive: true, force: true });
 }
 

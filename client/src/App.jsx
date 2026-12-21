@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { SessionProvider } from './context/SessionContext.jsx';
 import { SocketProvider } from './context/SocketContext.jsx';
+import { ErrorBoundary } from './components/ErrorBoundary.jsx';
 import { Layout } from './components/Layout.jsx';
 import { LandingPage } from './pages/LandingPage.jsx';
 import { AboutPage } from './pages/AboutPage.jsx';
@@ -10,6 +11,7 @@ import { ChatPage } from './pages/ChatPage.jsx';
 import { FriendsPage } from './pages/FriendsPage.jsx';
 import { RulesPage } from './pages/RulesPage.jsx';
 import { PrivacyPage } from './pages/PrivacyPage.jsx';
+import { NotFoundPage } from './pages/NotFoundPage.jsx';
 
 // Lazy-load hidden admin routes so public visitors download less JS (better Core Web Vitals)
 const AdminLoginPage = lazy(() =>
@@ -29,39 +31,41 @@ function RouteLoadingFallback() {
 
 export function AppRoutes() {
   return (
-    <SessionProvider>
-      <SocketProvider>
-        <Layout>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/gate" element={<GatePage />} />
-            <Route path="/chat" element={<ChatPage />} />
-            <Route path="/friends" element={<FriendsPage />} />
-            <Route path="/rules" element={<RulesPage />} />
-            <Route path="/privacy" element={<PrivacyPage />} />
-            {/* Hidden admin routes — intentionally unlinked anywhere on the public site */}
-            <Route
-              path="/archive"
-              element={
-                <Suspense fallback={<RouteLoadingFallback />}>
-                  <AdminLoginPage />
-                </Suspense>
-              }
-            />
-            <Route
-              path="/archive/dashboard"
-              element={
-                <Suspense fallback={<RouteLoadingFallback />}>
-                  <AdminDashboardPage />
-                </Suspense>
-              }
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Layout>
-      </SocketProvider>
-    </SessionProvider>
+    <ErrorBoundary>
+      <SessionProvider>
+        <SocketProvider>
+          <Layout>
+            <Routes>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/gate" element={<GatePage />} />
+              <Route path="/chat" element={<ChatPage />} />
+              <Route path="/friends" element={<FriendsPage />} />
+              <Route path="/rules" element={<RulesPage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
+              {/* Hidden admin routes — intentionally unlinked anywhere on the public site */}
+              <Route
+                path="/archive"
+                element={
+                  <Suspense fallback={<RouteLoadingFallback />}>
+                    <AdminLoginPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/archive/dashboard"
+                element={
+                  <Suspense fallback={<RouteLoadingFallback />}>
+                    <AdminDashboardPage />
+                  </Suspense>
+                }
+              />
+              <Route path="*" element={<NotFoundPage />} />
+            </Routes>
+          </Layout>
+        </SocketProvider>
+      </SessionProvider>
+    </ErrorBoundary>
   );
 }
 
