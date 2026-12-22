@@ -12,10 +12,18 @@ import {
   AlertCircle,
   Loader2,
   Pencil,
+  History,
+  Trash2,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+import {
+  deleteFriendHistory,
+  listSavedChats,
+  makeFriendChatKey,
+  subscribeHistoryChanged,
+} from '../storage/chatHistoryDb.js';
 
 export function FriendsPage() {
   const { session } = useSession();
@@ -31,6 +39,8 @@ export function FriendsPage() {
     setInviteNotice,
     refreshFriends,
     emitWithAck,
+    openReadOnlyHistory,
+    deleteLocalChat,
   } = useSocket();
   const navigate = useNavigate();
 
@@ -39,6 +49,8 @@ export function FriendsPage() {
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [renamingId, setRenamingId] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [savedFriendChats, setSavedFriendChats] = useState({});
+  const [confirmDeleteChatId, setConfirmDeleteChatId] = useState(null);
   const prevPhaseRef = useRef(phase);
 
   useEffect(() => {
@@ -52,6 +64,25 @@ export function FriendsPage() {
       void refreshFriends();
     }
   }, [session.gateVerified, refreshFriends]);
+
+  useEffect(() => {
+    let active = true;
+    const loadFriendChats = async () => {
+      const chats = await listSavedChats({ type: 'friend' });
+      if (!active) return;
+      const map = {};
+      for (const c of chats) {
+        if (c.friendshipId) map[String(c.friendshipId)] = c;
+      }
+      setSavedFriendChats(map);
+    };
+    void loadFriendChats();
+    const unsub = subscribeHistoryChanged(() => void loadFriendChats());
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [friends.length]);
 
   useEffect(() => {
     const prev = prevPhaseRef.current;
@@ -133,6 +164,7 @@ export function FriendsPage() {
         setActionError(data?.error || 'Could not remove friend.');
         return;
       }
+      await deleteFriendHistory(friendshipId);
       await refreshFriends();
     } catch {
       setActionError('Network error while removing friend.');
@@ -154,6 +186,7 @@ export function FriendsPage() {
         setActionError(data?.error || 'Could not block user.');
         return;
       }
+      await deleteFriendHistory(friendshipId);
       await refreshFriends();
       setBlockDialogOpen(true);
     } catch {
@@ -178,7 +211,8 @@ export function FriendsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Friends</h1>
           <p className="mt-1 text-sm hw-text-muted">
-            Chat again when both of you are online. Friend chat history is never stored.
+            Chat again when both of you are online. Chats are saved only on this device. Clearing
+            browser data deletes them.
           </p>
         </div>
         <Link
@@ -339,6 +373,8 @@ export function FriendsPage() {
                 busyId !== friend.friendshipId;
 
               const isRenaming = renamingId === friend.friendshipId;
+              const localHistory = savedFriendChats[friend.friendshipId] || null;
+              const isConfirmingDeleteChat = confirmDeleteChatId === friend.friendshipId;
 
               return (
                 <li
@@ -366,6 +402,9 @@ export function FriendsPage() {
                               ? 'Online · In another chat'
                               : 'Online · Available to chat'
                             : 'Offline'}
+                          {localHistory && (localHistory.messageCount || 0) > 0
+                            ? ` · ${localHistory.messageCount} saved msgs`
+                            : ''}
                         </div>
                       </div>
                     </div>
@@ -380,6 +419,60 @@ export function FriendsPage() {
                         <MessageSquareText size={14} aria-hidden="true" />
                         {hasOutgoing ? 'Invited...' : 'Invite to Chat'}
                       </button>
+                      {localHistory && (localHistory.messageCount || 0) > 0 && phase !== 'chatting' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await openReadOnlyHistory({
+                              ...localHistory,
+                              partnerLabel: friend.label,
+                            });
+                            navigate('/chat');
+                          }}
+                          className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                          style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                        >
+                          <History size={13} aria-hidden="true" />
+                          <span>History</span>
+                        </button>
+                      )}
+                      {localHistory && !isConfirmingDeleteChat && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteChatId(friend.friendshipId)}
+                          aria-label={`Delete saved chat with ${friend.label}`}
+                          title="Delete saved chat on this device"
+                          className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                          style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-warm)' }}
+                        >
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span className="hidden sm:inline">Delete chat</span>
+                        </button>
+                      )}
+                      {isConfirmingDeleteChat && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteLocalChat(makeFriendChatKey(friend.friendshipId));
+                              setConfirmDeleteChatId(null);
+                              setInviteNotice(`Deleted saved chat with ${friend.label} from this device.`);
+                            }}
+                            className="min-h-9 cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold text-white"
+                            style={{ backgroundColor: 'var(--hw-danger)' }}
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteChatId(null)}
+                            className="min-h-9 cursor-pointer rounded-full border px-2.5 py-1.5 text-xs font-semibold"
+                            style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                       {friend.canRename && !isRenaming && (
                         <button
                           type="button"

@@ -1,6 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useSession } from './SessionContext.jsx';
+import {
+  DEFAULT_PAGE_SIZE,
+  clearAllChatHistory,
+  deleteChatHistory,
+  getStorageWarning,
+  loadMessagesPage,
+  makeFriendChatKey,
+  makeStrangerChatKey,
+  markChatEnded,
+  pruneExpiredStrangerChats,
+  saveMessage,
+  saveMessagesBatch,
+  subscribeStorageWarning,
+  syncLocalFriendsWithServer,
+  updateMessageReactions,
+  upsertChatSession,
+} from '../storage/chatHistoryDb.js';
 
 const SocketContext = createContext(null);
 
@@ -44,6 +61,13 @@ export function SocketProvider({ children }) {
   });
   const [messages, setMessages] = useState([]);
   const [partnerLastSeenMessageId, setPartnerLastSeenMessageId] = useState(null);
+  const [hasOlderMessages, setHasOlderMessages] = useState(false);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
+  const [storageWarning, setStorageWarning] = useState(() => getStorageWarning());
+  const [viewingHistoryChat, setViewingHistoryChat] = useState(null);
+  const activeChatKeyRef = useRef(null);
+  const oldestSeqRef = useRef(null);
+  const historySeqRef = useRef(0);
   const [myMessageCount, setMyMessageCount] = useState(0);
   const [partnerMessageCount, setPartnerMessageCount] = useState(0);
   const [friendUnlocked, setFriendUnlocked] = useState(false);
@@ -61,6 +85,19 @@ export function SocketProvider({ children }) {
   const [outgoingInvites, setOutgoingInvites] = useState([]);
   const [inviteNotice, setInviteNotice] = useState('');
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    void pruneExpiredStrangerChats();
+    const unsubWarn = subscribeStorageWarning((msg) => setStorageWarning(msg));
+    const pruneTimer = setInterval(() => {
+      void pruneExpiredStrangerChats();
+    }, 15 * 60 * 1000);
+    return () => {
+      unsubWarn();
+      clearInterval(pruneTimer);
+    };
+  }, []);
+
   const refreshFriends = useCallback(async () => {
     if (!session.gateVerified || session.banned || session.maintenanceMode) return;
     setFriendsLoading(true);
@@ -68,7 +105,10 @@ export function SocketProvider({ children }) {
       const res = await fetch('/api/friends', { credentials: 'same-origin' });
       if (!res.ok) return;
       const data = await res.json();
-      setFriends(Array.isArray(data.friends) ? data.friends : []);
+      const friendsList = Array.isArray(data.friends) ? data.friends : [];
+      setFriends(friendsList);
+      // Automatically delete local friend chats when a friendship has ended or user was blocked
+      void syncLocalFriendsWithServer(friendsList);
       if (data.pendingInvites) {
         setIncomingInvites(data.pendingInvites.incoming || []);
         setOutgoingInvites(data.pendingInvites.outgoing || []);
@@ -148,6 +188,14 @@ export function SocketProvider({ children }) {
     socket.on('chat:matched', (payload) => {
       const isFriend = payload?.type === 'friend';
       const shared = Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [];
+      const chatKey = isFriend
+        ? makeFriendChatKey(payload?.friendshipId || payload?.chatId)
+        : makeStrangerChatKey(payload?.chatId);
+      activeChatKeyRef.current = chatKey;
+      oldestSeqRef.current = null;
+      const loadToken = ++historySeqRef.current;
+
+      setViewingHistoryChat(null);
       setPhase('chatting');
       setChatMeta({
         chatId: payload?.chatId || null,
@@ -158,6 +206,7 @@ export function SocketProvider({ children }) {
         sharedInterests: shared,
       });
       setMessages([]);
+      setHasOlderMessages(false);
       setPartnerLastSeenMessageId(null);
       setMyMessageCount(0);
       setPartnerMessageCount(0);
@@ -169,9 +218,36 @@ export function SocketProvider({ children }) {
       setCanSafetyAct(true);
       setInviteNotice('');
 
+      void upsertChatSession({
+        chatKey,
+        type: isFriend ? 'friend' : 'random',
+        chatId: payload?.chatId || null,
+        friendshipId: payload?.friendshipId || null,
+        partnerLabel: payload?.partnerLabel || (isFriend ? 'Friend' : 'Stranger'),
+        sharedInterests: shared,
+        status: 'active',
+        startedAt: payload?.startedAt || null,
+      }).then(async () => {
+        // Friend chats persist on device across sessions: load latest page immediately
+        if (isFriend && activeChatKeyRef.current === chatKey && historySeqRef.current === loadToken) {
+          const page = await loadMessagesPage(chatKey, { limit: DEFAULT_PAGE_SIZE });
+          if (activeChatKeyRef.current === chatKey && historySeqRef.current === loadToken && page.messages.length > 0) {
+            oldestSeqRef.current = page.oldestSeq;
+            setHasOlderMessages(page.hasMore);
+            setMessages((prev) => {
+              const merged = [...page.messages];
+              for (const liveMsg of prev) {
+                if (!merged.some((m) => m.id === liveMsg.id)) merged.push(liveMsg);
+              }
+              return merged;
+            });
+          }
+        }
+      });
+
       if (isFriend) {
         setStatusBanner(
-          `Private friend chat started with ${payload?.partnerLabel || 'your friend'}. History is not stored.`
+          `Private friend chat started with ${payload?.partnerLabel || 'your friend'}. Saved on this device only.`
         );
       } else if (shared.length > 0) {
         setStatusBanner(`Matched on shared interest: ${shared.join(', ')}!`);
@@ -182,6 +258,15 @@ export function SocketProvider({ children }) {
 
     socket.on('chat:resumed', (payload) => {
       const isFriend = payload?.type === 'friend';
+      const serverMessages = Array.isArray(payload?.messages) ? payload.messages : [];
+      const chatKey = isFriend
+        ? makeFriendChatKey(payload?.friendshipId || payload?.chatId)
+        : makeStrangerChatKey(payload?.chatId);
+      activeChatKeyRef.current = chatKey;
+      oldestSeqRef.current = null;
+      const loadToken = ++historySeqRef.current;
+
+      setViewingHistoryChat(null);
       setPhase('chatting');
       setChatMeta({
         chatId: payload?.chatId || null,
@@ -191,7 +276,8 @@ export function SocketProvider({ children }) {
         canRename: false,
         sharedInterests: Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [],
       });
-      setMessages(Array.isArray(payload?.messages) ? payload.messages : []);
+      setMessages(serverMessages);
+      setHasOlderMessages(false);
       setPartnerLastSeenMessageId(payload?.partnerLastSeenMessageId || null);
       setMyMessageCount(payload?.myMessageCount || 0);
       setPartnerMessageCount(payload?.partnerMessageCount || 0);
@@ -200,13 +286,48 @@ export function SocketProvider({ children }) {
       setPartnerReconnecting(Boolean(payload?.partnerReconnecting));
       setStatusBanner('Reconnected to your active chat.');
       setCanSafetyAct(true);
+
+      // Merge server's recent messages into IndexedDB and restore full local latest page (survives refresh!)
+      void upsertChatSession({
+        chatKey,
+        type: isFriend ? 'friend' : 'random',
+        chatId: payload?.chatId || null,
+        friendshipId: payload?.friendshipId || null,
+        partnerLabel: payload?.partnerLabel || (isFriend ? 'Friend' : 'Stranger'),
+        sharedInterests: Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [],
+        status: 'active',
+        startedAt: payload?.startedAt || null,
+      })
+        .then(() => saveMessagesBatch(chatKey, serverMessages))
+        .then(() => loadMessagesPage(chatKey, { limit: DEFAULT_PAGE_SIZE }))
+        .then((page) => {
+          if (
+            activeChatKeyRef.current === chatKey &&
+            historySeqRef.current === loadToken &&
+            page.messages.length > 0
+          ) {
+            oldestSeqRef.current = page.oldestSeq;
+            setHasOlderMessages(page.hasMore);
+            setMessages((prev) => {
+              const merged = [...page.messages];
+              for (const liveMsg of prev) {
+                if (!merged.some((m) => m.id === liveMsg.id)) merged.push(liveMsg);
+              }
+              return merged;
+            });
+          }
+        });
     });
 
     socket.on('chat:message', (msg) => {
+      const normalizedMsg = { ...msg, reactions: Array.isArray(msg.reactions) ? msg.reactions : [] };
       setMessages((prev) => {
-        if (prev.some((item) => item.id === msg.id)) return prev;
-        return [...prev, { ...msg, reactions: Array.isArray(msg.reactions) ? msg.reactions : [] }];
+        if (prev.some((item) => item.id === normalizedMsg.id)) return prev;
+        return [...prev, normalizedMsg];
       });
+      if (activeChatKeyRef.current) {
+        void saveMessage(activeChatKeyRef.current, normalizedMsg);
+      }
       if (typeof msg.myMessageCount === 'number') setMyMessageCount(msg.myMessageCount);
       if (typeof msg.partnerMessageCount === 'number') setPartnerMessageCount(msg.partnerMessageCount);
       if (msg.friendUnlocked) setFriendUnlocked(true);
@@ -217,13 +338,17 @@ export function SocketProvider({ children }) {
 
     socket.on('chat:reaction_updated', ({ messageId, reactions }) => {
       if (!messageId) return;
+      const cleanReactions = Array.isArray(reactions) ? reactions : [];
       setMessages((prev) =>
         prev.map((m) =>
           m.id === messageId
-            ? { ...m, reactions: Array.isArray(reactions) ? reactions : [] }
+            ? { ...m, reactions: cleanReactions }
             : m
         )
       );
+      if (activeChatKeyRef.current) {
+        void updateMessageReactions(activeChatKeyRef.current, messageId, cleanReactions);
+      }
     });
 
     socket.on('chat:typing', ({ isTyping }) => {
@@ -249,11 +374,24 @@ export function SocketProvider({ children }) {
       setStatusBanner('Your partner reconnected!');
     });
 
-    socket.on('chat:ended', ({ message }) => {
+    socket.on('chat:ended', ({ message, reason }) => {
       setPhase('ended');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
       setStatusBanner(message || 'Chat ended.');
+      const endedKey = activeChatKeyRef.current;
+      if (endedKey) {
+        if (reason === 'blocked') {
+          void deleteChatHistory(endedKey);
+          setMessages([]);
+          setHasOlderMessages(false);
+          activeChatKeyRef.current = null;
+          oldestSeqRef.current = null;
+        } else {
+          // Stranger chats auto-delete after 24h; friend chats stay saved permanently on device
+          void markChatEnded(endedKey);
+        }
+      }
     });
 
     socket.on('friend:unlocked', () => {
@@ -373,6 +511,90 @@ export function SocketProvider({ children }) {
     socketRef.current?.emit('chat:seen', { messageId });
   }, []);
 
+  const loadOlderMessages = useCallback(async () => {
+    const key = viewingHistoryChat?.chatKey || activeChatKeyRef.current;
+    if (!key || loadingOlderMessages || !hasOlderMessages) return 0;
+    if (typeof oldestSeqRef.current !== 'number') return 0;
+
+    setLoadingOlderMessages(true);
+    try {
+      const page = await loadMessagesPage(key, {
+        limit: DEFAULT_PAGE_SIZE,
+        beforeSeq: oldestSeqRef.current,
+      });
+      if (page.messages.length > 0) {
+        oldestSeqRef.current = page.oldestSeq;
+        setHasOlderMessages(page.hasMore);
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const uniqueOlder = page.messages.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+        return page.messages.length;
+      }
+      setHasOlderMessages(false);
+      return 0;
+    } finally {
+      setLoadingOlderMessages(false);
+    }
+  }, [viewingHistoryChat?.chatKey, loadingOlderMessages, hasOlderMessages]);
+
+  const openReadOnlyHistory = useCallback(async (chatRecord) => {
+    if (!chatRecord?.chatKey) return;
+    const loadToken = ++historySeqRef.current;
+    oldestSeqRef.current = null;
+    setViewingHistoryChat(chatRecord);
+    setMessages([]);
+    setHasOlderMessages(false);
+    setLoadingOlderMessages(true);
+
+    try {
+      const page = await loadMessagesPage(chatRecord.chatKey, { limit: DEFAULT_PAGE_SIZE });
+      if (historySeqRef.current !== loadToken) return;
+      oldestSeqRef.current = page.oldestSeq;
+      setHasOlderMessages(page.hasMore);
+      setMessages(page.messages);
+    } finally {
+      if (historySeqRef.current === loadToken) {
+        setLoadingOlderMessages(false);
+      }
+    }
+  }, []);
+
+  const closeReadOnlyHistory = useCallback(() => {
+    setViewingHistoryChat(null);
+    if (phase !== 'chatting' && phase !== 'ended') {
+      setMessages([]);
+      setHasOlderMessages(false);
+      oldestSeqRef.current = null;
+    }
+  }, [phase]);
+
+  const deleteLocalChat = useCallback(async (chatKey) => {
+    await deleteChatHistory(chatKey);
+    if (viewingHistoryChat?.chatKey === chatKey) {
+      setViewingHistoryChat(null);
+      setMessages([]);
+      setHasOlderMessages(false);
+      oldestSeqRef.current = null;
+    }
+    if (activeChatKeyRef.current === chatKey) {
+      setMessages([]);
+      setHasOlderMessages(false);
+      oldestSeqRef.current = null;
+    }
+  }, [viewingHistoryChat?.chatKey]);
+
+  const clearAllLocalChats = useCallback(async () => {
+    await clearAllChatHistory();
+    setViewingHistoryChat(null);
+    if (phase !== 'chatting') {
+      setMessages([]);
+    }
+    setHasOlderMessages(false);
+    oldestSeqRef.current = null;
+  }, [phase]);
+
   const value = {
     socket: socketInstance,
     socketConnected,
@@ -386,6 +608,16 @@ export function SocketProvider({ children }) {
     messages,
     setMessages,
     partnerLastSeenMessageId,
+    hasOlderMessages,
+    loadingOlderMessages,
+    loadOlderMessages,
+    storageWarning,
+    viewingHistoryChat,
+    openReadOnlyHistory,
+    closeReadOnlyHistory,
+    deleteLocalChat,
+    clearAllLocalChats,
+    activeChatKey: activeChatKeyRef.current,
     myMessageCount,
     partnerMessageCount,
     friendUnlocked,

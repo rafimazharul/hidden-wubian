@@ -32,19 +32,28 @@ export function PrivacyPage() {
       </section>
 
       <section className="space-y-2 text-sm leading-relaxed">
-        <h2 className="text-base font-bold">3. Chat Messages, Push-to-Talk Voice & Reports</h2>
+        <h2 className="text-base font-bold">3. Chat Messages, On-Device History, Voice & Reports</h2>
         <p>
-          Random chats and friend chats are kept in temporary server memory only — chat history is
-          not stored in our database. Only if a chat is reported are the last 20 text messages saved
-          for admin safety review, and that evidence is automatically deleted after 30 days. Admins
-          cannot read unreported chats.
+          <strong>No Server Chat History:</strong> Live chats stay in temporary server memory only
+          and are never stored in our database. Only if a chat is reported are the last 20 text
+          messages saved for admin safety review, and that evidence is automatically deleted after
+          30 days. Admins cannot read unreported chats.
+        </p>
+        <p className="hw-surface-muted rounded-2xl p-4 text-sm">
+          <strong>On-Device Chat History:</strong> Chats are saved only on this device. Clearing
+          browser data deletes them. Stranger chats are stored locally while active so a refresh or
+          reconnect restores them, become read-only when ended, and are automatically deleted 24
+          hours after ending. Friend chats stay saved on this device until you delete a friend&apos;s
+          chat, use <strong>Clear all chats</strong> in Settings, or the friendship ends / that user
+          is blocked (which automatically deletes their local chat).
         </p>
         <p>
           <strong>Optional Push-to-Talk Voice:</strong> Walkie-talkie voice starts only after both
           participants agree in that specific chat and runs peer-to-peer using WebRTC.{' '}
-          <strong>We never record, save, or store any audio.</strong> If a user reports a chat where
-          voice was used, voice stops immediately and only the last 20 text messages plus a plain
-          note that voice was active are stored (never audio).
+          <strong>We never record, save, or store any audio</strong> (neither on our servers nor on
+          your device). If a user reports a chat where voice was used, voice stops immediately and
+          only the last 20 text messages plus a plain note that voice was active are stored (never
+          audio).
         </p>
       </section>
 

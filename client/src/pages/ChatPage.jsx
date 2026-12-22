@@ -21,6 +21,10 @@ import {
   ChevronDown,
   Pencil,
   Radio,
+  History,
+  ArrowLeft,
+  Trash2,
+  HardDrive,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
@@ -32,6 +36,20 @@ import { VoiceWalkieTalkieBar } from '../components/VoiceWalkieTalkieBar.jsx';
 import { renderRichEmojiText } from '../components/GlossyEmoji.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
 import { useVoiceWalkieTalkie } from '../hooks/useVoiceWalkieTalkie.js';
+import {
+  deleteFriendHistory,
+  listSavedChats,
+  makeStrangerChatKey,
+  subscribeHistoryChanged,
+} from '../storage/chatHistoryDb.js';
+
+function formatHoursRemaining(expiresAt) {
+  if (!expiresAt) return '';
+  const diffMs = Math.max(0, expiresAt - Date.now());
+  const hrs = Math.ceil(diffMs / (60 * 60 * 1000));
+  if (hrs <= 1) return 'Expires in <1h';
+  return `Auto-deletes in ~${hrs}h`;
+}
 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_INTERESTS = 3;
@@ -53,6 +71,14 @@ export function ChatPage() {
     messages,
     setMessages,
     partnerLastSeenMessageId,
+    hasOlderMessages,
+    loadingOlderMessages,
+    loadOlderMessages,
+    storageWarning,
+    viewingHistoryChat,
+    openReadOnlyHistory,
+    closeReadOnlyHistory,
+    deleteLocalChat,
     myMessageCount,
     partnerMessageCount,
     friendUnlocked,
@@ -93,6 +119,8 @@ export function ChatPage() {
   // Mobile-only sticky chat controls bar: hidden by default during active chat, revealed smoothly when scrolling up (desktop always shows controls)
   const [controlsVisible, setControlsVisible] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
+  const [recentStrangerChats, setRecentStrangerChats] = useState([]);
+  const [confirmDeleteHistory, setConfirmDeleteHistory] = useState(false);
 
   const typingTimerRef = useRef(null);
   const highlightTimerRef = useRef(null);
@@ -100,6 +128,7 @@ export function ChatPage() {
   const isTypingSentRef = useRef(false);
   const lastMarkedSeenRef = useRef(null);
   const lastScrollTopRef = useRef(0);
+  const skipAutoScrollRef = useRef(false);
   const messagesScrollRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -168,7 +197,31 @@ export function ChatPage() {
     };
   }, [phase, socketConnected, messages, emitSeen]);
 
+  // Load recent ended stranger chats (24h TTL) from on-device IndexedDB for read-only viewing
   useEffect(() => {
+    let active = true;
+    const loadRecent = async () => {
+      const chats = await listSavedChats({ type: 'random' });
+      if (!active) return;
+      setRecentStrangerChats(chats.filter((c) => c.status === 'ended' && (c.messageCount || 0) > 0).slice(0, 8));
+    };
+    void loadRecent();
+    const unsub = subscribeHistoryChanged(() => void loadRecent());
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [phase]);
+
+  useEffect(() => {
+    setConfirmDeleteHistory(false);
+  }, [viewingHistoryChat?.chatKey]);
+
+  useEffect(() => {
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, partnerTyping]);
 
@@ -192,11 +245,31 @@ export function ChatPage() {
     return () => document.removeEventListener('pointerdown', handlePointerDown);
   }, [openPickerMsgId]);
 
+  async function triggerLoadOlder() {
+    const el = messagesScrollRef.current;
+    const prevHeight = el ? el.scrollHeight : 0;
+    skipAutoScrollRef.current = true;
+    const loadedCount = await loadOlderMessages();
+    if (loadedCount > 0 && el) {
+      requestAnimationFrame(() => {
+        const nextHeight = el.scrollHeight;
+        el.scrollTop = Math.max(0, nextHeight - prevHeight);
+      });
+    }
+  }
+
   function handleMessagesScroll(e) {
+    const el = e.currentTarget;
+    const currentTop = el.scrollTop;
+
+    // Fetch older paginated messages from IndexedDB when scrolling near top
+    if (currentTop < 80 && hasOlderMessages && !loadingOlderMessages) {
+      void triggerLoadOlder();
+    }
+
     if (phase !== 'chatting') return;
     // Auto-hide / scroll-up reveal is mobile-only; desktop keeps controls visible
     if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
-    const currentTop = e.currentTarget.scrollTop;
     const prevTop = lastScrollTopRef.current;
     const delta = currentTop - prevTop;
 
@@ -392,6 +465,12 @@ export function ChatPage() {
       if (!res.ok) {
         setInputError(data?.error || 'Could not block user.');
         return;
+      }
+      // Immediately delete local history for this blocked user / friendship
+      if (chatMeta.friendshipId) {
+        void deleteFriendHistory(chatMeta.friendshipId);
+      } else if (chatMeta.chatId) {
+        void deleteLocalChat(makeStrangerChatKey(chatMeta.chatId));
       }
       setPhase('ended');
       setCanSafetyAct(false);
@@ -850,6 +929,143 @@ export function ChatPage() {
         </div>
       )}
 
+      {storageWarning && (
+        <div
+          role="status"
+          className="hw-glass flex shrink-0 items-center gap-2 rounded-2xl px-3.5 py-1.5 text-xs"
+          style={{ color: 'var(--hw-warm)' }}
+        >
+          <HardDrive size={14} className="shrink-0" aria-hidden="true" />
+          <span>{storageWarning}</span>
+        </div>
+      )}
+
+      {/* Read-only on-device chat history viewer (for ended 24h stranger chats or saved friend chats) */}
+      {viewingHistoryChat && phase !== 'chatting' ? (
+        <div className="relative flex min-h-0 flex-1 flex-col gap-1.5">
+          <div className="hw-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-2 text-xs sm:text-sm">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  closeReadOnlyHistory();
+                  if (viewingHistoryChat.type === 'friend') {
+                    navigate('/friends');
+                  }
+                }}
+                className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+              >
+                <ArrowLeft size={13} aria-hidden="true" />
+                Back
+              </button>
+              <div>
+                <div className="font-bold">
+                  {viewingHistoryChat.partnerLabel ||
+                    (viewingHistoryChat.type === 'friend' ? 'Friend' : 'Stranger')}{' '}
+                  <span className="font-normal hw-text-muted">(Read-only)</span>
+                </div>
+                <div className="text-[11px] hw-text-muted">
+                  {viewingHistoryChat.type === 'friend'
+                    ? 'Saved permanently on this device'
+                    : formatHoursRemaining(viewingHistoryChat.expiresAt) || 'Auto-deletes 24h after ending'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {!confirmDeleteHistory ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteHistory(true)}
+                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
+                  style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+                >
+                  <Trash2 size={12} aria-hidden="true" />
+                  Delete Chat
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const wasFriend = viewingHistoryChat.type === 'friend';
+                      await deleteLocalChat(viewingHistoryChat.chatKey);
+                      setConfirmDeleteHistory(false);
+                      if (wasFriend) navigate('/friends');
+                    }}
+                    className="min-h-8 cursor-pointer rounded-full px-3 py-1 text-xs font-bold text-white"
+                    style={{ backgroundColor: 'var(--hw-danger)' }}
+                  >
+                    Confirm Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteHistory(false)}
+                    className="min-h-8 cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold"
+                    style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div
+            ref={messagesScrollRef}
+            onScroll={handleMessagesScroll}
+            role="log"
+            aria-label="Saved chat messages (read-only)"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 py-2 sm:px-2"
+          >
+            {hasOlderMessages && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingOlderMessages}
+                  onClick={() => void triggerLoadOlder()}
+                  className="hw-glass cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold hw-text-muted"
+                >
+                  {loadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
+                </button>
+              </div>
+            )}
+
+            {messages.length === 0 ? (
+              <div className="py-10 text-center text-xs hw-text-muted">
+                No saved messages in this chat.
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <ChatMessageRow
+                  key={msg.id}
+                  msg={msg}
+                  partnerName={
+                    viewingHistoryChat.partnerLabel ||
+                    (viewingHistoryChat.type === 'friend' ? 'Friend' : 'Stranger')
+                  }
+                  disabled
+                  isHighlighted={highlightedMsgId === msg.id}
+                  isSeen={false}
+                  pickerOpen={false}
+                  onOpenPicker={() => {}}
+                  onClosePicker={() => {}}
+                  onReply={() => {}}
+                  onReact={() => {}}
+                  onScrollToMessage={handleScrollToMessage}
+                />
+              ))
+            )}
+            <div ref={messagesEndRef} />
+          </div>
+
+          <div className="hw-glass-input shrink-0 rounded-2xl px-4 py-2 text-center text-[11px] hw-text-muted">
+            Chats are saved only on this device. Clearing browser data deletes them.
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Main chat stage */}
       {phase === 'idle' && (
         <section className="hw-glass flex flex-1 flex-col items-center justify-center overflow-y-auto rounded-[28px] p-5 text-center sm:p-8">
@@ -956,6 +1172,41 @@ export function ChatPage() {
             <Search size={18} aria-hidden="true" />
             {interests.length > 0 ? 'Match by Interests' : 'Find a Random WUBian'}
           </button>
+
+          <p className="mt-4 text-[11px] hw-text-muted">
+            Chats are saved only on this device. Clearing browser data deletes them.
+          </p>
+
+          {recentStrangerChats.length > 0 && (
+            <div className="mt-5 w-full max-w-md space-y-2 text-left">
+              <div className="flex items-center gap-1.5 text-xs font-semibold hw-text-muted">
+                <History size={13} aria-hidden="true" />
+                <span>Recent Ended Stranger Chats (Read-only · 24h)</span>
+              </div>
+              <div className="space-y-1.5">
+                {recentStrangerChats.map((c) => (
+                  <button
+                    key={c.chatKey}
+                    type="button"
+                    onClick={() => void openReadOnlyHistory(c)}
+                    className="hw-surface-muted flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left text-xs transition-opacity hover:opacity-85"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold">
+                        {c.partnerLabel || 'Stranger'} · {c.messageCount || 0} msgs
+                      </div>
+                      <div className="truncate hw-text-muted">
+                        {c.lastMessagePreview || 'Open read-only chat'}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[11px] hw-text-muted">
+                      {formatHoursRemaining(c.expiresAt)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -1053,6 +1304,19 @@ export function ChatPage() {
             aria-label="Chat messages"
             className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-8 pb-2 sm:px-2 md:pt-2"
           >
+            {hasOlderMessages && (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  disabled={loadingOlderMessages}
+                  onClick={() => void triggerLoadOlder()}
+                  className="hw-glass cursor-pointer rounded-full px-3.5 py-1 text-xs font-semibold hw-text-muted"
+                >
+                  {loadingOlderMessages ? 'Loading older messages...' : 'Load older messages'}
+                </button>
+              </div>
+            )}
+
             {statusBanner && (
               <div
                 className="hw-glass mx-auto max-w-md rounded-2xl px-3.5 py-2 text-center text-xs font-medium"
@@ -1099,9 +1363,14 @@ export function ChatPage() {
           {/* Compact pinned glass composer that hugs the mobile keyboard cleanly */}
           {phase === 'ended' ? (
             <div className="hw-glass-input flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[22px] px-4 py-2.5">
-              <span className="text-xs font-medium sm:text-sm hw-text-muted">
-                Conversation ended.
-              </span>
+              <div className="text-xs sm:text-sm">
+                <span className="font-medium hw-text-muted">Conversation ended (read-only).</span>
+                <div className="text-[11px] hw-text-muted">
+                  {isFriendChat
+                    ? 'Saved on this device only. Clearing browser data deletes it.'
+                    : 'Saved on this device for 24h, then auto-deleted.'}
+                </div>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1252,6 +1521,11 @@ export function ChatPage() {
         onReported={(res) => {
           void voice.stopVoice('reported');
           if (res?.blocked) {
+            if (chatMeta.friendshipId) {
+              void deleteFriendHistory(chatMeta.friendshipId);
+            } else if (chatMeta.chatId) {
+              void deleteLocalChat(makeStrangerChatKey(chatMeta.chatId));
+            }
             setPhase('ended');
             setCanSafetyAct(false);
             setReplyingTo(null);
@@ -1267,6 +1541,8 @@ export function ChatPage() {
         onClose={() => setOnlyTwoUsersOpen(false)}
         onEndChat={handleEndChat}
       />
+        </>
+      )}
     </div>
   );
 }
