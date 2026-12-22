@@ -1,23 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import { HardDrive, Settings, Trash2, X, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useSocket } from '../context/SocketContext.jsx';
-import { getLocalHistorySummary, subscribeHistoryChanged } from '../storage/chatHistoryDb.js';
+import {
+  getFriendSavePreference,
+  getLocalHistorySummary,
+  makeFriendChatKey,
+  subscribeHistoryChanged,
+} from '../storage/chatHistoryDb.js';
 
-export function SettingsDialog({ open, onClose }) {
+/**
+ * Per-Friend Chat Settings dialog — opened ONLY from the Settings (⚙️) icon
+ * beside a friend's name on the Friends page or inside an active friend chat.
+ */
+export function SettingsDialog({ open, friend, onClose }) {
   const dialogRef = useRef(null);
-  const { clearAllLocalChats, storageWarning } = useSocket();
+  const {
+    setFriendSaveOptIn,
+    deleteLocalChat,
+    clearAllLocalChats,
+    storageWarning,
+  } = useSocket();
 
-  const [summary, setSummary] = useState({ strangerCount: 0, friendCount: 0, total: 0 });
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [clearing, setClearing] = useState(false);
-  const [clearedMsg, setClearedMsg] = useState('');
+  const [saveEnabled, setSaveEnabled] = useState(false);
+  const [summary, setSummary] = useState({ friendCount: 0, total: 0 });
+  const [confirmDeleteOne, setConfirmDeleteOne] = useState(false);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+
+  const friendshipId = friend?.friendshipId || null;
+  const friendLabel = friend?.label || 'Friend';
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      setConfirmClear(false);
-      setClearedMsg('');
+      setConfirmDeleteOne(false);
+      setConfirmClearAll(false);
+      setStatusMsg('');
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -25,11 +45,16 @@ export function SettingsDialog({ open, onClose }) {
   }, [open]);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || !friendshipId) return undefined;
     let active = true;
     const refresh = async () => {
-      const next = await getLocalHistorySummary();
-      if (active) setSummary(next);
+      const [pref, nextSummary] = await Promise.all([
+        getFriendSavePreference(friendshipId),
+        getLocalHistorySummary(),
+      ]);
+      if (!active) return;
+      setSaveEnabled(pref === true);
+      setSummary(nextSummary);
     };
     void refresh();
     const unsub = subscribeHistoryChanged(() => void refresh());
@@ -37,7 +62,7 @@ export function SettingsDialog({ open, onClose }) {
       active = false;
       unsub();
     };
-  }, [open]);
+  }, [open, friendshipId]);
 
   function handleBackdropClick(e) {
     if (e.target === dialogRef.current) {
@@ -45,16 +70,47 @@ export function SettingsDialog({ open, onClose }) {
     }
   }
 
+  async function handleToggleSave(nextChecked) {
+    if (!friendshipId || busy) return;
+    setBusy(true);
+    setStatusMsg('');
+    try {
+      await setFriendSaveOptIn(friendshipId, nextChecked, friendLabel);
+      setSaveEnabled(nextChecked);
+      setStatusMsg(
+        nextChecked
+          ? `Chat saving turned ON for ${friendLabel} on this device.`
+          : `Chat saving turned OFF for ${friendLabel}. New messages will not be saved.`
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteFriendChat() {
+    if (!friendshipId || busy) return;
+    setBusy(true);
+    try {
+      await deleteLocalChat(makeFriendChatKey(friendshipId));
+      // Keep preference as OFF after explicit delete so it doesn't silently re-save without consent
+      await setFriendSaveOptIn(friendshipId, false, friendLabel);
+      setSaveEnabled(false);
+      setConfirmDeleteOne(false);
+      setStatusMsg(`Deleted saved chat with ${friendLabel} from this device.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleConfirmClearAll() {
-    setClearing(true);
+    setBusy(true);
     try {
       await clearAllLocalChats();
-      setConfirmClear(false);
-      setClearedMsg('All saved chats on this device have been permanently cleared.');
-      const next = await getLocalHistorySummary();
-      setSummary(next);
+      setSaveEnabled(false);
+      setConfirmClearAll(false);
+      setStatusMsg('All saved friend chats on this device have been cleared.');
     } finally {
-      setClearing(false);
+      setBusy(false);
     }
   }
 
@@ -63,7 +119,7 @@ export function SettingsDialog({ open, onClose }) {
       ref={dialogRef}
       onClose={onClose}
       onClick={handleBackdropClick}
-      aria-labelledby="settings-dialog-title"
+      aria-labelledby="friend-settings-dialog-title"
       className="hw-dialog m-auto w-[min(92vw,27rem)] p-0"
     >
       <div className="space-y-4 p-5 sm:p-6">
@@ -75,9 +131,12 @@ export function SettingsDialog({ open, onClose }) {
             >
               <Settings size={18} aria-hidden="true" />
             </span>
-            <h2 id="settings-dialog-title" className="text-base font-bold sm:text-lg">
-              Settings
-            </h2>
+            <div>
+              <h2 id="friend-settings-dialog-title" className="text-base font-bold sm:text-lg">
+                {friendLabel} · Settings
+              </h2>
+              <p className="text-[11px] hw-text-muted">On-device friend chat history</p>
+            </div>
           </div>
           <button
             type="button"
@@ -89,30 +148,25 @@ export function SettingsDialog({ open, onClose }) {
           </button>
         </div>
 
-        {/* On-Device Chat History section */}
-        <section className="hw-surface-muted space-y-3 rounded-2xl p-4 text-xs sm:text-sm">
-          <div className="flex items-center gap-2 font-bold">
-            <HardDrive size={16} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
-            <span>On-Device Chat History</span>
-          </div>
+        <section className="hw-surface-muted space-y-3.5 rounded-2xl p-4 text-xs sm:text-sm">
+          <label className="flex cursor-pointer items-center justify-between gap-3">
+            <span className="flex items-center gap-2 font-semibold">
+              <HardDrive size={16} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+              <span>Save chat on this device</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={saveEnabled}
+              disabled={busy}
+              onChange={(e) => void handleToggleSave(e.target.checked)}
+              className="h-5 w-5 cursor-pointer"
+            />
+          </label>
 
-          <p className="leading-relaxed hw-text-muted">
-            Chats are saved only on this device. Clearing browser data deletes them.
+          <p className="text-xs leading-relaxed hw-text-muted">
+            Chats are saved only on this device. Clearing browser data deletes them. Stranger chats
+            and voice audio are never saved.
           </p>
-
-          <ul className="list-disc space-y-1 pl-4 text-xs hw-text-muted">
-            <li>
-              <strong>Stranger chats:</strong> saved while active so refresh/reconnect restores
-              them; read-only after ending and auto-deleted after 24 hours.
-            </li>
-            <li>
-              <strong>Friend chats:</strong> saved on this device until deleted per friend, cleared
-              here, or automatically deleted when unfriended/blocked.
-            </li>
-            <li>
-              <strong>Audio:</strong> never recorded or stored.
-            </li>
-          </ul>
 
           {storageWarning && (
             <div
@@ -125,68 +179,110 @@ export function SettingsDialog({ open, onClose }) {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs" style={{ borderColor: 'var(--hw-border)' }}>
-            <span className="hw-text-muted">
-              Saved locally: <strong>{summary.strangerCount}</strong> stranger ·{' '}
-              <strong>{summary.friendCount}</strong> friend
-            </span>
-          </div>
-
-          {clearedMsg && (
+          {statusMsg && (
             <div
               role="status"
               className="flex items-center gap-1.5 text-xs font-semibold"
               style={{ color: 'var(--hw-accent)' }}
             >
-              <CheckCircle2 size={14} aria-hidden="true" />
-              <span>{clearedMsg}</span>
+              <CheckCircle2 size={14} className="shrink-0" aria-hidden="true" />
+              <span>{statusMsg}</span>
             </div>
           )}
 
-          {!confirmClear ? (
-            <button
-              type="button"
-              disabled={clearing || summary.total === 0}
-              onClick={() => {
-                setClearedMsg('');
-                setConfirmClear(true);
-              }}
-              className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold disabled:opacity-45"
-              style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
-            >
-              <Trash2 size={14} aria-hidden="true" />
-              Clear all chats
-            </button>
-          ) : (
-            <div
-              className="space-y-2.5 rounded-2xl border p-3"
-              style={{ borderColor: 'var(--hw-danger)' }}
-            >
-              <p className="text-xs font-semibold" style={{ color: 'var(--hw-danger)' }}>
-                Clear all saved stranger and friend chats on this device? This cannot be undone.
-              </p>
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={clearing}
-                  onClick={() => setConfirmClear(false)}
-                  className="min-h-9 cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold"
-                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={clearing}
-                  onClick={() => void handleConfirmClearAll()}
-                  className="min-h-9 cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--hw-danger)' }}
-                >
-                  {clearing ? 'Clearing...' : 'Yes, Clear All'}
-                </button>
+          <div className="space-y-2 border-t pt-3" style={{ borderColor: 'var(--hw-border)' }}>
+            {/* Per-friend Delete chat */}
+            {!confirmDeleteOne ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmClearAll(false);
+                  setConfirmDeleteOne(true);
+                }}
+                className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold disabled:opacity-45"
+                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-warm)' }}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Delete chat with {friendLabel}
+              </button>
+            ) : (
+              <div
+                className="space-y-2 rounded-2xl border p-3"
+                style={{ borderColor: 'var(--hw-warm)' }}
+              >
+                <p className="text-xs font-semibold" style={{ color: 'var(--hw-warm)' }}>
+                  Delete saved messages with {friendLabel} on this device?
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmDeleteOne(false)}
+                    className="min-h-8 cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold"
+                    style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDeleteFriendChat()}
+                    className="min-h-8 cursor-pointer rounded-full px-3.5 py-1 text-xs font-bold text-white"
+                    style={{ backgroundColor: 'var(--hw-danger)' }}
+                  >
+                    Delete Chat
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+
+            {/* Clear all saved friend chats */}
+            {!confirmClearAll ? (
+              <button
+                type="button"
+                disabled={busy || summary.total === 0}
+                onClick={() => {
+                  setConfirmDeleteOne(false);
+                  setConfirmClearAll(true);
+                }}
+                className="inline-flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-bold disabled:opacity-45"
+                style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                Clear all chats
+              </button>
+            ) : (
+              <div
+                className="space-y-2 rounded-2xl border p-3"
+                style={{ borderColor: 'var(--hw-danger)' }}
+              >
+                <p className="text-xs font-semibold" style={{ color: 'var(--hw-danger)' }}>
+                  Clear all saved friend chats on this device? This cannot be undone.
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmClearAll(false)}
+                    className="min-h-8 cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold"
+                    style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleConfirmClearAll()}
+                    className="min-h-8 cursor-pointer rounded-full px-3.5 py-1 text-xs font-bold text-white"
+                    style={{ backgroundColor: 'var(--hw-danger)' }}
+                  >
+                    Yes, Clear All
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </section>
       </div>
     </dialog>

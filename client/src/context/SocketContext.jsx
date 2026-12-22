@@ -5,14 +5,15 @@ import {
   DEFAULT_PAGE_SIZE,
   clearAllChatHistory,
   deleteChatHistory,
+  getFriendSavePreference,
   getStorageWarning,
   loadMessagesPage,
   makeFriendChatKey,
-  makeStrangerChatKey,
   markChatEnded,
-  pruneExpiredStrangerChats,
+  pruneStrangerChats,
   saveMessage,
   saveMessagesBatch,
+  setFriendSavePreference,
   subscribeStorageWarning,
   syncLocalFriendsWithServer,
   updateMessageReactions,
@@ -65,9 +66,14 @@ export function SocketProvider({ children }) {
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
   const [storageWarning, setStorageWarning] = useState(() => getStorageWarning());
   const [viewingHistoryChat, setViewingHistoryChat] = useState(null);
+  const [savePromptFriend, setSavePromptFriend] = useState(null);
   const activeChatKeyRef = useRef(null);
+  const saveChatOptInRef = useRef(false);
+  const activeFriendshipIdRef = useRef(null);
+  const messagesRef = useRef([]);
   const oldestSeqRef = useRef(null);
   const historySeqRef = useRef(0);
+  messagesRef.current = messages;
   const [myMessageCount, setMyMessageCount] = useState(0);
   const [partnerMessageCount, setPartnerMessageCount] = useState(0);
   const [friendUnlocked, setFriendUnlocked] = useState(false);
@@ -87,14 +93,11 @@ export function SocketProvider({ children }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    void pruneExpiredStrangerChats();
+    // Ensure only opted-in friend chats exist on device (never save stranger chats)
+    void pruneStrangerChats();
     const unsubWarn = subscribeStorageWarning((msg) => setStorageWarning(msg));
-    const pruneTimer = setInterval(() => {
-      void pruneExpiredStrangerChats();
-    }, 15 * 60 * 1000);
     return () => {
       unsubWarn();
-      clearInterval(pruneTimer);
     };
   }, []);
 
@@ -188,19 +191,22 @@ export function SocketProvider({ children }) {
     socket.on('chat:matched', (payload) => {
       const isFriend = payload?.type === 'friend';
       const shared = Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [];
-      const chatKey = isFriend
-        ? makeFriendChatKey(payload?.friendshipId || payload?.chatId)
-        : makeStrangerChatKey(payload?.chatId);
-      activeChatKeyRef.current = chatKey;
+      const friendshipId = isFriend ? payload?.friendshipId || payload?.chatId || null : null;
+      const friendLabel = payload?.partnerLabel || 'Friend';
+
+      activeChatKeyRef.current = null;
+      saveChatOptInRef.current = false;
+      activeFriendshipIdRef.current = friendshipId;
       oldestSeqRef.current = null;
       const loadToken = ++historySeqRef.current;
 
       setViewingHistoryChat(null);
+      setSavePromptFriend(null);
       setPhase('chatting');
       setChatMeta({
         chatId: payload?.chatId || null,
         type: isFriend ? 'friend' : 'random',
-        friendshipId: payload?.friendshipId || null,
+        friendshipId,
         partnerLabel: payload?.partnerLabel || null,
         canRename: false,
         sharedInterests: shared,
@@ -218,37 +224,45 @@ export function SocketProvider({ children }) {
       setCanSafetyAct(true);
       setInviteNotice('');
 
-      void upsertChatSession({
-        chatKey,
-        type: isFriend ? 'friend' : 'random',
-        chatId: payload?.chatId || null,
-        friendshipId: payload?.friendshipId || null,
-        partnerLabel: payload?.partnerLabel || (isFriend ? 'Friend' : 'Stranger'),
-        sharedInterests: shared,
-        status: 'active',
-        startedAt: payload?.startedAt || null,
-      }).then(async () => {
-        // Friend chats persist on device across sessions: load latest page immediately
-        if (isFriend && activeChatKeyRef.current === chatKey && historySeqRef.current === loadToken) {
-          const page = await loadMessagesPage(chatKey, { limit: DEFAULT_PAGE_SIZE });
-          if (activeChatKeyRef.current === chatKey && historySeqRef.current === loadToken && page.messages.length > 0) {
-            oldestSeqRef.current = page.oldestSeq;
-            setHasOlderMessages(page.hasMore);
-            setMessages((prev) => {
-              const merged = [...page.messages];
-              for (const liveMsg of prev) {
-                if (!merged.some((m) => m.id === liveMsg.id)) merged.push(liveMsg);
-              }
-              return merged;
+      // ONLY friend chats can be saved on device, and ONLY after explicit user opt-in!
+      if (isFriend && friendshipId) {
+        const chatKey = makeFriendChatKey(friendshipId);
+        void getFriendSavePreference(friendshipId).then(async (pref) => {
+          if (historySeqRef.current !== loadToken) return;
+          if (pref === true) {
+            activeChatKeyRef.current = chatKey;
+            saveChatOptInRef.current = true;
+            await upsertChatSession({
+              chatKey,
+              type: 'friend',
+              chatId: payload?.chatId || friendshipId,
+              friendshipId,
+              partnerLabel: friendLabel,
+              status: 'active',
+              saveEnabled: true,
+              startedAt: payload?.startedAt || null,
             });
+            const page = await loadMessagesPage(chatKey, { limit: DEFAULT_PAGE_SIZE });
+            if (historySeqRef.current === loadToken && page.messages.length > 0) {
+              oldestSeqRef.current = page.oldestSeq;
+              setHasOlderMessages(page.hasMore);
+              setMessages((prev) => {
+                const merged = [...page.messages];
+                for (const liveMsg of prev) {
+                  if (!merged.some((m) => m.id === liveMsg.id)) merged.push(liveMsg);
+                }
+                return merged;
+              });
+            }
+          } else if (pref === null) {
+            // Ask user whether they want to save chats with this friend on this device
+            setSavePromptFriend({ friendshipId, label: friendLabel });
           }
-        }
-      });
+        });
+      }
 
       if (isFriend) {
-        setStatusBanner(
-          `Private friend chat started with ${payload?.partnerLabel || 'your friend'}. Saved on this device only.`
-        );
+        setStatusBanner(`Private friend chat started with ${friendLabel}.`);
       } else if (shared.length > 0) {
         setStatusBanner(`Matched on shared interest: ${shared.join(', ')}!`);
       } else {
@@ -259,10 +273,12 @@ export function SocketProvider({ children }) {
     socket.on('chat:resumed', (payload) => {
       const isFriend = payload?.type === 'friend';
       const serverMessages = Array.isArray(payload?.messages) ? payload.messages : [];
-      const chatKey = isFriend
-        ? makeFriendChatKey(payload?.friendshipId || payload?.chatId)
-        : makeStrangerChatKey(payload?.chatId);
-      activeChatKeyRef.current = chatKey;
+      const friendshipId = payload?.friendshipId || (isFriend ? payload?.chatId : null) || null;
+      const friendLabel = payload?.partnerLabel || 'Friend';
+
+      activeChatKeyRef.current = null;
+      saveChatOptInRef.current = false;
+      activeFriendshipIdRef.current = friendshipId;
       oldestSeqRef.current = null;
       const loadToken = ++historySeqRef.current;
 
@@ -271,7 +287,7 @@ export function SocketProvider({ children }) {
       setChatMeta({
         chatId: payload?.chatId || null,
         type: isFriend ? 'friend' : 'random',
-        friendshipId: payload?.friendshipId || null,
+        friendshipId,
         partnerLabel: payload?.partnerLabel || null,
         canRename: false,
         sharedInterests: Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [],
@@ -287,25 +303,26 @@ export function SocketProvider({ children }) {
       setStatusBanner('Reconnected to your active chat.');
       setCanSafetyAct(true);
 
-      // Merge server's recent messages into IndexedDB and restore full local latest page (survives refresh!)
-      void upsertChatSession({
-        chatKey,
-        type: isFriend ? 'friend' : 'random',
-        chatId: payload?.chatId || null,
-        friendshipId: payload?.friendshipId || null,
-        partnerLabel: payload?.partnerLabel || (isFriend ? 'Friend' : 'Stranger'),
-        sharedInterests: Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [],
-        status: 'active',
-        startedAt: payload?.startedAt || null,
-      })
-        .then(() => saveMessagesBatch(chatKey, serverMessages))
-        .then(() => loadMessagesPage(chatKey, { limit: DEFAULT_PAGE_SIZE }))
-        .then((page) => {
-          if (
-            activeChatKeyRef.current === chatKey &&
-            historySeqRef.current === loadToken &&
-            page.messages.length > 0
-          ) {
+      // Restore from IndexedDB ONLY if this is an opted-in friend chat
+      if (friendshipId && (isFriend || payload?.friendStatus === 'friends')) {
+        const chatKey = makeFriendChatKey(friendshipId);
+        void getFriendSavePreference(friendshipId).then(async (pref) => {
+          if (historySeqRef.current !== loadToken || pref !== true) return;
+          activeChatKeyRef.current = chatKey;
+          saveChatOptInRef.current = true;
+          await upsertChatSession({
+            chatKey,
+            type: 'friend',
+            chatId: payload?.chatId || friendshipId,
+            friendshipId,
+            partnerLabel: friendLabel,
+            status: 'active',
+            saveEnabled: true,
+            startedAt: payload?.startedAt || null,
+          });
+          await saveMessagesBatch(chatKey, serverMessages);
+          const page = await loadMessagesPage(chatKey, { limit: DEFAULT_PAGE_SIZE });
+          if (historySeqRef.current === loadToken && page.messages.length > 0) {
             oldestSeqRef.current = page.oldestSeq;
             setHasOlderMessages(page.hasMore);
             setMessages((prev) => {
@@ -317,6 +334,7 @@ export function SocketProvider({ children }) {
             });
           }
         });
+      }
     });
 
     socket.on('chat:message', (msg) => {
@@ -325,7 +343,7 @@ export function SocketProvider({ children }) {
         if (prev.some((item) => item.id === normalizedMsg.id)) return prev;
         return [...prev, normalizedMsg];
       });
-      if (activeChatKeyRef.current) {
+      if (saveChatOptInRef.current && activeChatKeyRef.current) {
         void saveMessage(activeChatKeyRef.current, normalizedMsg);
       }
       if (typeof msg.myMessageCount === 'number') setMyMessageCount(msg.myMessageCount);
@@ -346,7 +364,7 @@ export function SocketProvider({ children }) {
             : m
         )
       );
-      if (activeChatKeyRef.current) {
+      if (saveChatOptInRef.current && activeChatKeyRef.current) {
         void updateMessageReactions(activeChatKeyRef.current, messageId, cleanReactions);
       }
     });
@@ -378,6 +396,7 @@ export function SocketProvider({ children }) {
       setPhase('ended');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setSavePromptFriend(null);
       setStatusBanner(message || 'Chat ended.');
       const endedKey = activeChatKeyRef.current;
       if (endedKey) {
@@ -386,9 +405,9 @@ export function SocketProvider({ children }) {
           setMessages([]);
           setHasOlderMessages(false);
           activeChatKeyRef.current = null;
+          saveChatOptInRef.current = false;
           oldestSeqRef.current = null;
-        } else {
-          // Stranger chats auto-delete after 24h; friend chats stay saved permanently on device
+        } else if (saveChatOptInRef.current) {
           void markChatEnded(endedKey);
         }
       }
@@ -433,6 +452,7 @@ export function SocketProvider({ children }) {
 
     socket.on('friend:accepted', ({ friendshipId, label, canRename }) => {
       setFriendStatus('friends');
+      activeFriendshipIdRef.current = friendshipId || activeFriendshipIdRef.current;
       setChatMeta((prev) => ({
         ...prev,
         friendshipId: friendshipId || prev.friendshipId,
@@ -441,6 +461,27 @@ export function SocketProvider({ children }) {
       }));
       setStatusBanner(`You are now friends with ${label || 'this WUBian'}! Check your Friends page.`);
       void refreshFriends();
+
+      // Ask whether the user wants to save chats with this new friend on this device
+      if (friendshipId) {
+        void getFriendSavePreference(friendshipId).then((pref) => {
+          if (pref === null) {
+            setSavePromptFriend({ friendshipId, label: label || 'this WUBian' });
+          } else if (pref === true) {
+            const chatKey = makeFriendChatKey(friendshipId);
+            activeChatKeyRef.current = chatKey;
+            saveChatOptInRef.current = true;
+            void upsertChatSession({
+              chatKey,
+              type: 'friend',
+              friendshipId,
+              partnerLabel: label || 'Friend',
+              status: 'active',
+              saveEnabled: true,
+            }).then(() => saveMessagesBatch(chatKey, messagesRef.current));
+          }
+        });
+      }
     });
 
     socket.on('friend:presence', ({ friendshipId, online, inChat }) => {
@@ -585,8 +626,49 @@ export function SocketProvider({ children }) {
     }
   }, [viewingHistoryChat?.chatKey]);
 
+  const setFriendSaveOptIn = useCallback(async (friendshipId, enabled, label = 'Friend') => {
+    if (!friendshipId) return;
+    await setFriendSavePreference(friendshipId, enabled, label);
+    const chatKey = makeFriendChatKey(friendshipId);
+
+    if (String(activeFriendshipIdRef.current || '') === String(friendshipId)) {
+      if (enabled) {
+        activeChatKeyRef.current = chatKey;
+        saveChatOptInRef.current = true;
+        await upsertChatSession({
+          chatKey,
+          type: 'friend',
+          friendshipId,
+          partnerLabel: label,
+          status: 'active',
+          saveEnabled: true,
+        });
+        if (messagesRef.current.length > 0) {
+          await saveMessagesBatch(chatKey, messagesRef.current);
+        }
+      } else {
+        saveChatOptInRef.current = false;
+        if (activeChatKeyRef.current === chatKey) {
+          activeChatKeyRef.current = null;
+        }
+      }
+    }
+  }, []);
+
+  const respondSaveFriendChat = useCallback(
+    async (shouldSave) => {
+      const target = savePromptFriend;
+      setSavePromptFriend(null);
+      if (!target?.friendshipId) return;
+      await setFriendSaveOptIn(target.friendshipId, Boolean(shouldSave), target.label || 'Friend');
+    },
+    [savePromptFriend, setFriendSaveOptIn]
+  );
+
   const clearAllLocalChats = useCallback(async () => {
     await clearAllChatHistory();
+    saveChatOptInRef.current = false;
+    activeChatKeyRef.current = null;
     setViewingHistoryChat(null);
     if (phase !== 'chatting') {
       setMessages([]);
@@ -617,6 +699,9 @@ export function SocketProvider({ children }) {
     closeReadOnlyHistory,
     deleteLocalChat,
     clearAllLocalChats,
+    savePromptFriend,
+    respondSaveFriendChat,
+    setFriendSaveOptIn,
     activeChatKey: activeChatKeyRef.current,
     myMessageCount,
     partnerMessageCount,

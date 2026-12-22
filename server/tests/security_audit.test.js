@@ -173,6 +173,11 @@ test('Vercel config includes defense-in-depth security headers alongside existin
   ]) {
     assert.ok(headerKeys.includes(required), `Missing Vercel security header: ${required}`);
   }
+  const permHeader = globalRule.headers.find((h) => h.key.toLowerCase() === 'permissions-policy');
+  assert.ok(
+    permHeader && permHeader.value.includes('microphone=(self)'),
+    'Expected microphone=(self) for Push-to-Talk voice'
+  );
 });
 
 test('SocketEventRateLimiter enforces sliding-window limits per event', () => {

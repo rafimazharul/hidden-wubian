@@ -147,7 +147,7 @@ export function useVoiceWalkieTalkie({
     }
   }, []);
 
-  const teardownPeer = useCallback(() => {
+  const teardownPeer = useCallback(({ keepLocalStream = false } = {}) => {
     clearTimers();
     holdingButtonRef.current = false;
     pendingIceRef.current = [];
@@ -166,7 +166,7 @@ export function useVoiceWalkieTalkie({
       pcRef.current = null;
     }
 
-    if (localStreamRef.current) {
+    if (!keepLocalStream && localStreamRef.current) {
       for (const track of localStreamRef.current.getTracks()) {
         try {
           track.enabled = false;
@@ -193,6 +193,59 @@ export function useVoiceWalkieTalkie({
     setRemainingSeconds(60);
     setNeedsAudioUnlock(false);
   }, [clearTimers]);
+
+  // Acquire microphone cleanly inside a direct user tap gesture (tracks stay disabled until server grants floor)
+  const acquireMicrophone = useCallback(async () => {
+    if (localStreamRef.current) {
+      const hasLiveTrack = localStreamRef.current
+        .getAudioTracks()
+        .some((t) => t.readyState === 'live');
+      if (hasLiveTrack) {
+        for (const t of localStreamRef.current.getAudioTracks()) {
+          t.enabled = false;
+        }
+        setMicStatus('ready');
+        return localStreamRef.current;
+      }
+      localStreamRef.current = null;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
+      setMicStatus('unsupported');
+      showNotice('Voice microphone requires HTTPS — listen-only mode.', 5000);
+      return null;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = false; // NEVER transmit audio until server grants floor
+      }
+      localStreamRef.current = stream;
+      setMicStatus('ready');
+      return stream;
+    } catch (err) {
+      const name = err?.name || '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        setMicStatus('denied');
+        showNotice('Microphone permission denied — listen-only mode.', 5000);
+      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+        setMicStatus('missing');
+        showNotice('No microphone detected — listen-only mode.', 5000);
+      } else {
+        setMicStatus('unsupported');
+        showNotice('Could not access microphone — listen-only mode.', 5000);
+      }
+      return null;
+    }
+  }, [showNotice]);
 
   const stopVoice = useCallback(
     async (reason = 'stopped') => {
@@ -282,13 +335,16 @@ export function useVoiceWalkieTalkie({
       return;
     }
     setVoiceNotice('');
+    // Prompt for microphone permission directly inside the user tap gesture (tracks remain muted)
+    await acquireMicrophone();
     const res = await emitWithAck('voice:request', {});
     if (!res?.ok) {
+      teardownPeer();
       showNotice(res?.error || 'Could not send voice request.', 4000);
       return;
     }
     setVoiceState('requesting');
-  }, [unlockAudio, voiceEnabled, emitWithAck, showNotice]);
+  }, [unlockAudio, voiceEnabled, acquireMicrophone, emitWithAck, teardownPeer, showNotice]);
 
   const respondVoice = useCallback(
     async (accept) => {
@@ -306,26 +362,29 @@ export function useVoiceWalkieTalkie({
           setVoiceState('off');
           return;
         }
+        // Acquire microphone directly inside the Accept tap gesture (tracks remain muted)
+        await acquireMicrophone();
       }
       const res = await emitWithAck('voice:respond', { accept: Boolean(accept) });
       if (!res?.ok) {
+        teardownPeer();
         showNotice(res?.error || 'Could not respond to voice request.', 4000);
         setVoiceState('off');
         return;
       }
       if (!accept) {
+        teardownPeer();
         setVoiceState('off');
       }
     },
-    [unlockAudio, emitWithAck, showNotice]
+    [unlockAudio, acquireMicrophone, emitWithAck, teardownPeer, showNotice]
   );
 
   // Set up WebRTC PeerConnection once both users consent (server emits voice:started)
   const initializePeerConnection = useCallback(
     async ({ role, iceServers }) => {
-      teardownPeer();
+      teardownPeer({ keepLocalStream: true });
       setVoiceState('connecting');
-      setVoiceNotice('');
 
       if (typeof window === 'undefined' || !window.RTCPeerConnection) {
         showNotice('Voice unavailable in this browser. Text chat still works.', 5000);
@@ -338,60 +397,29 @@ export function useVoiceWalkieTalkie({
       });
       pcRef.current = pc;
 
-      // Acquire microphone with tracks DISABLED until server grants the floor
-      let stream = null;
-      if (navigator.mediaDevices?.getUserMedia && window.isSecureContext) {
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-            },
-            video: false,
-          });
-          for (const track of stream.getAudioTracks()) {
-            track.enabled = false; // NEVER transmit audio until server grants floor
-          }
-          localStreamRef.current = stream;
-          setMicStatus('ready');
-          for (const track of stream.getAudioTracks()) {
-            pc.addTrack(track, stream);
-          }
-        } catch (err) {
-          const name = err?.name || '';
-          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-            setMicStatus('denied');
-            showNotice('Microphone permission denied — listen-only mode.', 5000);
-          } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-            setMicStatus('missing');
-            showNotice('No microphone detected — listen-only mode.', 5000);
-          } else {
-            setMicStatus('unsupported');
-            showNotice('Could not access microphone — listen-only mode.', 5000);
-          }
-          try {
-            pc.addTransceiver('audio', { direction: 'recvonly' });
-          } catch {
-            // Older Safari fallback handled via offerToReceiveAudio
-          }
-        }
-      } else {
-        setMicStatus('unsupported');
-        showNotice('Voice microphone requires HTTPS — listen-only mode.', 5000);
-        try {
-          pc.addTransceiver('audio', { direction: 'recvonly' });
-        } catch {
-          // Ignore
-        }
-      }
+      // Reuse already-acquired local mic stream (from user tap), or attempt acquisition as fallback
+      const stream = localStreamRef.current || (await acquireMicrophone());
 
       // If voice was stopped while waiting for getUserMedia permission prompt, abort cleanly
       if (pcRef.current !== pc) {
         if (stream) {
           for (const t of stream.getTracks()) t.stop();
         }
+        localStreamRef.current = null;
         return;
+      }
+
+      if (stream && stream.getAudioTracks().length > 0) {
+        for (const track of stream.getAudioTracks()) {
+          track.enabled = false; // NEVER transmit audio until server grants floor
+          pc.addTrack(track, stream);
+        }
+      } else {
+        try {
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+        } catch {
+          // Older Safari fallback handled via offerToReceiveAudio
+        }
       }
 
       pc.onicecandidate = (event) => {
@@ -487,7 +515,7 @@ export function useVoiceWalkieTalkie({
         }
       }
     },
-    [teardownPeer, emitWithAck, showNotice, stopVoice, syncAudioGating]
+    [teardownPeer, acquireMicrophone, emitWithAck, showNotice, stopVoice, syncAudioGating]
   );
 
   // Listen to server voice events

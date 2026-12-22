@@ -14,14 +14,15 @@ import {
   Pencil,
   History,
   Trash2,
+  Settings,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+import { SettingsDialog } from '../components/SettingsDialog.jsx';
 import {
   deleteFriendHistory,
   listSavedChats,
-  makeFriendChatKey,
   subscribeHistoryChanged,
 } from '../storage/chatHistoryDb.js';
 
@@ -40,7 +41,6 @@ export function FriendsPage() {
     refreshFriends,
     emitWithAck,
     openReadOnlyHistory,
-    deleteLocalChat,
   } = useSocket();
   const navigate = useNavigate();
 
@@ -50,7 +50,7 @@ export function FriendsPage() {
   const [renamingId, setRenamingId] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [savedFriendChats, setSavedFriendChats] = useState({});
-  const [confirmDeleteChatId, setConfirmDeleteChatId] = useState(null);
+  const [settingsFriend, setSettingsFriend] = useState(null);
   const prevPhaseRef = useRef(phase);
 
   useEffect(() => {
@@ -374,7 +374,7 @@ export function FriendsPage() {
 
               const isRenaming = renamingId === friend.friendshipId;
               const localHistory = savedFriendChats[friend.friendshipId] || null;
-              const isConfirmingDeleteChat = confirmDeleteChatId === friend.friendshipId;
+              const isSavingEnabled = Boolean(localHistory?.saveEnabled);
 
               return (
                 <li
@@ -395,16 +395,30 @@ export function FriendsPage() {
                         aria-hidden="true"
                       />
                       <div>
-                        <div className="text-sm font-bold">{friend.label}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-sm font-bold">{friend.label}</span>
+                          <button
+                            type="button"
+                            onClick={() => setSettingsFriend(friend)}
+                            aria-label={`Chat settings for ${friend.label}`}
+                            title="Friend chat settings (save / delete chat)"
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border hw-text-muted transition-opacity hover:opacity-80"
+                            style={{ borderColor: 'var(--hw-border)' }}
+                          >
+                            <Settings size={13} aria-hidden="true" />
+                          </button>
+                        </div>
                         <div className="text-xs hw-text-muted">
                           {friend.online
                             ? friend.inChat
                               ? 'Online · In another chat'
                               : 'Online · Available to chat'
                             : 'Offline'}
-                          {localHistory && (localHistory.messageCount || 0) > 0
-                            ? ` · ${localHistory.messageCount} saved msgs`
-                            : ''}
+                          {isSavingEnabled
+                            ? ` · Saving on${(localHistory?.messageCount || 0) > 0 ? ` (${localHistory.messageCount} msgs)` : ''}`
+                            : (localHistory?.messageCount || 0) > 0
+                              ? ` · ${localHistory.messageCount} saved msgs`
+                              : ''}
                         </div>
                       </div>
                     </div>
@@ -435,43 +449,6 @@ export function FriendsPage() {
                           <History size={13} aria-hidden="true" />
                           <span>History</span>
                         </button>
-                      )}
-                      {localHistory && !isConfirmingDeleteChat && (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteChatId(friend.friendshipId)}
-                          aria-label={`Delete saved chat with ${friend.label}`}
-                          title="Delete saved chat on this device"
-                          className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
-                          style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-warm)' }}
-                        >
-                          <Trash2 size={13} aria-hidden="true" />
-                          <span className="hidden sm:inline">Delete chat</span>
-                        </button>
-                      )}
-                      {isConfirmingDeleteChat && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await deleteLocalChat(makeFriendChatKey(friend.friendshipId));
-                              setConfirmDeleteChatId(null);
-                              setInviteNotice(`Deleted saved chat with ${friend.label} from this device.`);
-                            }}
-                            className="min-h-9 cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold text-white"
-                            style={{ backgroundColor: 'var(--hw-danger)' }}
-                          >
-                            Confirm Delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteChatId(null)}
-                            className="min-h-9 cursor-pointer rounded-full border px-2.5 py-1.5 text-xs font-semibold"
-                            style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-                          >
-                            Cancel
-                          </button>
-                        </div>
                       )}
                       {friend.canRename && !isRenaming && (
                         <button
@@ -562,6 +539,12 @@ export function FriendsPage() {
       </section>
 
       <BlockConfirmDialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} />
+
+      <SettingsDialog
+        open={Boolean(settingsFriend)}
+        friend={settingsFriend}
+        onClose={() => setSettingsFriend(null)}
+      />
     </div>
   );
 }

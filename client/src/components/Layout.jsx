@@ -1,21 +1,20 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Check, X, MessageSquareText, Settings } from 'lucide-react';
+import { Check, X, MessageSquareText } from 'lucide-react';
 import { BrandLogo } from './BrandLogo.jsx';
 import { ThemeToggle } from './ThemeToggle.jsx';
-import { SettingsDialog } from './SettingsDialog.jsx';
+import { SaveFriendChatDialog } from './SaveFriendChatDialog.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { usePageMeta } from '../hooks/usePageMeta.js';
 
 export function Layout({ children }) {
   usePageMeta();
-  const { incomingInvites, emitWithAck } = useSocket();
+  const { incomingInvites, emitWithAck, savePromptFriend, respondSaveFriendChat } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
   const isChatRoute = location.pathname === '/chat';
   const isArchiveRoute = location.pathname.startsWith('/archive');
   const [iosViewport, setIosViewport] = useState(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   // Android Chrome handles keyboard cleanly via interactive-widget=resizes-content + inset-0.
   // Only apply visualViewport top/height when visualViewport diverges from layout viewport (iOS Safari).
@@ -123,15 +122,6 @@ export function Layout({ children }) {
                 >
                   Privacy
                 </NavLink>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  aria-label="Open settings"
-                  title="Settings"
-                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full hw-surface-muted hw-text-muted transition-opacity hover:opacity-80"
-                >
-                  <Settings size={16} aria-hidden="true" />
-                </button>
               </>
             )}
             <ThemeToggle />
@@ -205,7 +195,11 @@ export function Layout({ children }) {
       )}
 
       {!isArchiveRoute && (
-        <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+        <SaveFriendChatDialog
+          open={Boolean(savePromptFriend)}
+          friendLabel={savePromptFriend?.label}
+          onChoose={(shouldSave) => void respondSaveFriendChat(shouldSave)}
+        />
       )}
     </div>
   );

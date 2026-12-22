@@ -21,35 +21,23 @@ import {
   ChevronDown,
   Pencil,
   Radio,
-  History,
   ArrowLeft,
   Trash2,
   HardDrive,
+  Settings,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { ReportDialog } from '../components/ReportDialog.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
 import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
+import { SettingsDialog } from '../components/SettingsDialog.jsx';
 import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
 import { VoiceWalkieTalkieBar } from '../components/VoiceWalkieTalkieBar.jsx';
 import { renderRichEmojiText } from '../components/GlossyEmoji.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
 import { useVoiceWalkieTalkie } from '../hooks/useVoiceWalkieTalkie.js';
-import {
-  deleteFriendHistory,
-  listSavedChats,
-  makeStrangerChatKey,
-  subscribeHistoryChanged,
-} from '../storage/chatHistoryDb.js';
-
-function formatHoursRemaining(expiresAt) {
-  if (!expiresAt) return '';
-  const diffMs = Math.max(0, expiresAt - Date.now());
-  const hrs = Math.ceil(diffMs / (60 * 60 * 1000));
-  if (hrs <= 1) return 'Expires in <1h';
-  return `Auto-deletes in ~${hrs}h`;
-}
+import { deleteFriendHistory } from '../storage/chatHistoryDb.js';
 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_INTERESTS = 3;
@@ -76,7 +64,6 @@ export function ChatPage() {
     loadOlderMessages,
     storageWarning,
     viewingHistoryChat,
-    openReadOnlyHistory,
     closeReadOnlyHistory,
     deleteLocalChat,
     myMessageCount,
@@ -119,7 +106,7 @@ export function ChatPage() {
   // Mobile-only sticky chat controls bar: hidden by default during active chat, revealed smoothly when scrolling up (desktop always shows controls)
   const [controlsVisible, setControlsVisible] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
-  const [recentStrangerChats, setRecentStrangerChats] = useState([]);
+  const [friendSettingsOpen, setFriendSettingsOpen] = useState(false);
   const [confirmDeleteHistory, setConfirmDeleteHistory] = useState(false);
 
   const typingTimerRef = useRef(null);
@@ -196,22 +183,6 @@ export function ChatPage() {
       window.removeEventListener('focus', markLatestPartnerMessageSeen);
     };
   }, [phase, socketConnected, messages, emitSeen]);
-
-  // Load recent ended stranger chats (24h TTL) from on-device IndexedDB for read-only viewing
-  useEffect(() => {
-    let active = true;
-    const loadRecent = async () => {
-      const chats = await listSavedChats({ type: 'random' });
-      if (!active) return;
-      setRecentStrangerChats(chats.filter((c) => c.status === 'ended' && (c.messageCount || 0) > 0).slice(0, 8));
-    };
-    void loadRecent();
-    const unsub = subscribeHistoryChanged(() => void loadRecent());
-    return () => {
-      active = false;
-      unsub();
-    };
-  }, [phase]);
 
   useEffect(() => {
     setConfirmDeleteHistory(false);
@@ -466,11 +437,9 @@ export function ChatPage() {
         setInputError(data?.error || 'Could not block user.');
         return;
       }
-      // Immediately delete local history for this blocked user / friendship
+      // Immediately delete local friend history when blocked
       if (chatMeta.friendshipId) {
         void deleteFriendHistory(chatMeta.friendshipId);
-      } else if (chatMeta.chatId) {
-        void deleteLocalChat(makeStrangerChatKey(chatMeta.chatId));
       }
       setPhase('ended');
       setCanSafetyAct(false);
@@ -668,8 +637,19 @@ export function ChatPage() {
           <span>{statusText}</span>
         </span>
         {phase === 'chatting' && (
-          <span className="hw-surface-muted rounded-full px-2.5 py-0.5 text-xs font-medium">
-            {isFriendChat ? `Friend · ${partnerName}` : 'Random 1-to-1'}
+          <span className="inline-flex items-center gap-1.5 hw-surface-muted rounded-full px-2.5 py-0.5 text-xs font-medium">
+            <span>{isFriendChat ? `Friend · ${partnerName}` : 'Random 1-to-1'}</span>
+            {isFriendChat && chatMeta.friendshipId && (
+              <button
+                type="button"
+                onClick={() => setFriendSettingsOpen(true)}
+                aria-label={`Chat settings for ${partnerName}`}
+                title="Friend chat settings"
+                className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full hw-text-muted transition-opacity hover:opacity-100"
+              >
+                <Settings size={12} aria-hidden="true" />
+              </button>
+            )}
           </span>
         )}
         {phase === 'chatting' && chatMeta.sharedInterests?.length > 0 && (
@@ -756,9 +736,22 @@ export function ChatPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               {friendStatus === 'friends' ? (
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold" style={{ color: 'var(--hw-accent)' }}>
-                    Friends{chatMeta.partnerLabel ? ` · ${chatMeta.partnerLabel}` : '!'} Reconnect
-                    anytime from Friends.
+                  <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: 'var(--hw-accent)' }}>
+                    <span>
+                      Friends{chatMeta.partnerLabel ? ` · ${chatMeta.partnerLabel}` : '!'}
+                    </span>
+                    {chatMeta.friendshipId && (
+                      <button
+                        type="button"
+                        onClick={() => setFriendSettingsOpen(true)}
+                        aria-label={`Chat settings for ${chatMeta.partnerLabel || 'Friend'}`}
+                        title="Friend chat settings"
+                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border hw-text-muted hover:opacity-80"
+                        style={{ borderColor: 'var(--hw-border)' }}
+                      >
+                        <Settings size={12} aria-hidden="true" />
+                      </button>
+                    )}
                   </span>
                   <div className="flex items-center gap-2">
                     {chatMeta.friendshipId && chatMeta.canRename && !renameOpen && (
@@ -961,14 +954,11 @@ export function ChatPage() {
               </button>
               <div>
                 <div className="font-bold">
-                  {viewingHistoryChat.partnerLabel ||
-                    (viewingHistoryChat.type === 'friend' ? 'Friend' : 'Stranger')}{' '}
+                  {viewingHistoryChat.partnerLabel || 'Friend'}{' '}
                   <span className="font-normal hw-text-muted">(Read-only)</span>
                 </div>
                 <div className="text-[11px] hw-text-muted">
-                  {viewingHistoryChat.type === 'friend'
-                    ? 'Saved permanently on this device'
-                    : formatHoursRemaining(viewingHistoryChat.expiresAt) || 'Auto-deletes 24h after ending'}
+                  Saved on this device only
                 </div>
               </div>
             </div>
@@ -1174,39 +1164,8 @@ export function ChatPage() {
           </button>
 
           <p className="mt-4 text-[11px] hw-text-muted">
-            Chats are saved only on this device. Clearing browser data deletes them.
+            Stranger chats are never saved. Only opted-in friend chats are saved on this device.
           </p>
-
-          {recentStrangerChats.length > 0 && (
-            <div className="mt-5 w-full max-w-md space-y-2 text-left">
-              <div className="flex items-center gap-1.5 text-xs font-semibold hw-text-muted">
-                <History size={13} aria-hidden="true" />
-                <span>Recent Ended Stranger Chats (Read-only · 24h)</span>
-              </div>
-              <div className="space-y-1.5">
-                {recentStrangerChats.map((c) => (
-                  <button
-                    key={c.chatKey}
-                    type="button"
-                    onClick={() => void openReadOnlyHistory(c)}
-                    className="hw-surface-muted flex w-full cursor-pointer items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-left text-xs transition-opacity hover:opacity-85"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="font-semibold">
-                        {c.partnerLabel || 'Stranger'} · {c.messageCount || 0} msgs
-                      </div>
-                      <div className="truncate hw-text-muted">
-                        {c.lastMessagePreview || 'Open read-only chat'}
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-[11px] hw-text-muted">
-                      {formatHoursRemaining(c.expiresAt)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </section>
       )}
 
@@ -1364,12 +1323,12 @@ export function ChatPage() {
           {phase === 'ended' ? (
             <div className="hw-glass-input flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-[22px] px-4 py-2.5">
               <div className="text-xs sm:text-sm">
-                <span className="font-medium hw-text-muted">Conversation ended (read-only).</span>
-                <div className="text-[11px] hw-text-muted">
-                  {isFriendChat
-                    ? 'Saved on this device only. Clearing browser data deletes it.'
-                    : 'Saved on this device for 24h, then auto-deleted.'}
-                </div>
+                <span className="font-medium hw-text-muted">Conversation ended.</span>
+                {isFriendChat && (
+                  <div className="text-[11px] hw-text-muted">
+                    Chats are saved only on this device if enabled in friend settings.
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1523,8 +1482,6 @@ export function ChatPage() {
           if (res?.blocked) {
             if (chatMeta.friendshipId) {
               void deleteFriendHistory(chatMeta.friendshipId);
-            } else if (chatMeta.chatId) {
-              void deleteLocalChat(makeStrangerChatKey(chatMeta.chatId));
             }
             setPhase('ended');
             setCanSafetyAct(false);
@@ -1541,6 +1498,17 @@ export function ChatPage() {
         onClose={() => setOnlyTwoUsersOpen(false)}
         onEndChat={handleEndChat}
       />
+
+      {chatMeta.friendshipId && (
+        <SettingsDialog
+          open={friendSettingsOpen}
+          friend={{
+            friendshipId: chatMeta.friendshipId,
+            label: chatMeta.partnerLabel || 'Friend',
+          }}
+          onClose={() => setFriendSettingsOpen(false)}
+        />
+      )}
         </>
       )}
     </div>

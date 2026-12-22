@@ -40,12 +40,12 @@ export function PrivacyPage() {
           30 days. Admins cannot read unreported chats.
         </p>
         <p className="hw-surface-muted rounded-2xl p-4 text-sm">
-          <strong>On-Device Chat History:</strong> Chats are saved only on this device. Clearing
-          browser data deletes them. Stranger chats are stored locally while active so a refresh or
-          reconnect restores them, become read-only when ended, and are automatically deleted 24
-          hours after ending. Friend chats stay saved on this device until you delete a friend&apos;s
-          chat, use <strong>Clear all chats</strong> in Settings, or the friendship ends / that user
-          is blocked (which automatically deletes their local chat).
+          <strong>On-Device Friend Chat History (Opt-In Only):</strong> Chats are saved only on this
+          device. Clearing browser data deletes them. Stranger chats are never saved. Only after two
+          users become friends are you asked in a popup whether you want to save chats with that
+          friend on this device — if you decline, nothing is saved. You can toggle saving, delete a
+          friend&apos;s chat, or clear all saved friend chats anytime from the settings icon next to
+          a friend&apos;s name, and unfriending or blocking automatically deletes their local chat.
         </p>
         <p>
           <strong>Optional Push-to-Talk Voice:</strong> Walkie-talkie voice starts only after both

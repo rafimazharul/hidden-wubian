@@ -293,6 +293,90 @@ export async function pruneExpiredStrangerChats(now = Date.now()) {
 }
 
 /**
+ * Removes any legacy non-friend (stranger) chats so only opted-in friend chats exist on device.
+ */
+export async function pruneStrangerChats() {
+  const db = await openChatHistoryDb();
+  if (!db) return 0;
+
+  try {
+    const readTx = db.transaction([CHATS_STORE], 'readonly');
+    const allChats = await reqPromise(readTx.objectStore(CHATS_STORE).getAll());
+    const strangerKeys = (allChats || [])
+      .filter((c) => c.type !== 'friend')
+      .map((c) => c.chatKey);
+
+    for (const key of strangerKeys) {
+      await deleteChatHistory(key);
+    }
+    return strangerKeys.length;
+  } catch (err) {
+    handleDbError(err);
+    return 0;
+  }
+}
+
+/**
+ * Reads whether the user opted in to save chats on this device for a given friend.
+ * Returns true (save enabled), false (user chose Don't Save), or null (not asked yet).
+ */
+export async function getFriendSavePreference(friendshipId) {
+  if (!friendshipId) return null;
+  const db = await openChatHistoryDb();
+  if (!db) return false;
+
+  try {
+    const tx = db.transaction([CHATS_STORE], 'readonly');
+    const record = await reqPromise(tx.objectStore(CHATS_STORE).get(makeFriendChatKey(friendshipId)));
+    if (!record || typeof record.saveEnabled !== 'boolean') return null;
+    return record.saveEnabled;
+  } catch (err) {
+    handleDbError(err);
+    return false;
+  }
+}
+
+/**
+ * Saves the user's per-friend opt-in choice (saveEnabled: true | false) in IndexedDB.
+ */
+export async function setFriendSavePreference(friendshipId, saveEnabled, partnerLabel = 'Friend') {
+  if (!friendshipId) return false;
+  const db = await openChatHistoryDb();
+  if (!db) return false;
+
+  const chatKey = makeFriendChatKey(friendshipId);
+  try {
+    const tx = db.transaction([CHATS_STORE], 'readwrite');
+    const store = tx.objectStore(CHATS_STORE);
+    const existing = await reqPromise(store.get(chatKey));
+    const now = Date.now();
+
+    store.put({
+      chatKey,
+      type: 'friend',
+      chatId: existing?.chatId || String(friendshipId),
+      friendshipId: String(friendshipId),
+      partnerLabel: partnerLabel || existing?.partnerLabel || 'Friend',
+      sharedInterests: existing?.sharedInterests || [],
+      status: existing?.status || 'active',
+      saveEnabled: Boolean(saveEnabled),
+      startedAt: existing?.startedAt || new Date(now).toISOString(),
+      updatedAt: existing?.updatedAt || now,
+      endedAt: existing?.endedAt || null,
+      expiresAt: null,
+      lastMessagePreview: existing?.lastMessagePreview || '',
+      messageCount: existing?.messageCount || 0,
+    });
+    await txPromise(tx);
+    notifyHistoryChanged();
+    return true;
+  } catch (err) {
+    handleDbError(err);
+    return false;
+  }
+}
+
+/**
  * Creates or updates a chat record in IndexedDB.
  */
 export async function upsertChatSession({
@@ -303,6 +387,7 @@ export async function upsertChatSession({
   partnerLabel = null,
   sharedInterests = [],
   status = 'active',
+  saveEnabled = undefined,
   startedAt = null,
 }) {
   if (!chatKey) return false;
@@ -314,6 +399,13 @@ export async function upsertChatSession({
     const store = tx.objectStore(CHATS_STORE);
     const existing = await reqPromise(store.get(chatKey));
     const now = Date.now();
+
+    const resolvedSaveEnabled =
+      typeof saveEnabled === 'boolean'
+        ? saveEnabled
+        : typeof existing?.saveEnabled === 'boolean'
+          ? existing.saveEnabled
+          : false;
 
     const record = {
       chatKey,
@@ -327,6 +419,7 @@ export async function upsertChatSession({
           ? sharedInterests
           : existing?.sharedInterests || [],
       status,
+      saveEnabled: resolvedSaveEnabled,
       startedAt: existing?.startedAt || startedAt || new Date(now).toISOString(),
       updatedAt: now,
       endedAt: status === 'active' ? null : existing?.endedAt || now,
