@@ -31,10 +31,12 @@ export function VoiceWalkieTalkieBar({ voice, partnerName }) {
     setIncomingMuted,
     needsAudioUnlock,
     micStatus,
+    micPrompting,
     voiceNotice,
     setVoiceNotice,
     remoteAudioRef,
     respondVoice,
+    enableMicInActiveVoice,
     startTalking,
     releaseFloor,
     stopVoice,
@@ -108,11 +110,16 @@ export function VoiceWalkieTalkieBar({ voice, partnerName }) {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              disabled={micPrompting}
               onClick={() => void respondVoice(true)}
-              className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+              className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold disabled:opacity-55"
             >
-              <Check size={13} aria-hidden="true" />
-              Accept
+              {micPrompting ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Check size={13} aria-hidden="true" />
+              )}
+              {micPrompting ? 'Allow mic...' : 'Accept'}
             </button>
             <button
               type="button"
@@ -207,55 +214,66 @@ export function VoiceWalkieTalkieBar({ voice, partnerName }) {
                 </button>
               )}
 
-              <button
-                type="button"
-                disabled={talkDisabled}
-                onPointerDown={handlePointerDown}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-                onContextMenu={(e) => e.preventDefault()}
-                onKeyDown={handleKeyDown}
-                onKeyUp={handleKeyUp}
-                aria-pressed={isTalkingMe}
-                aria-label={
-                  isTalkingPartner
-                    ? `${partnerName} is talking`
-                    : isTalkingMe
-                      ? 'Release to stop talking'
-                      : 'Hold to talk'
-                }
-                className={`inline-flex min-h-10 touch-none select-none items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition-transform active:scale-95 ${
-                  talkDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
-                } ${isTalkingMe ? '' : 'hw-btn-primary'}`}
-                style={
-                  isTalkingMe
-                    ? {
-                        backgroundColor: 'var(--hw-danger)',
-                        color: '#ffffff',
-                      }
-                    : isTalkingPartner
+              {micUnavailable ? (
+                <button
+                  type="button"
+                  disabled={micPrompting}
+                  onClick={() => void enableMicInActiveVoice()}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold disabled:opacity-55"
+                  style={{ backgroundColor: 'var(--hw-warm)', color: '#ffffff' }}
+                >
+                  {micPrompting ? (
+                    <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <MicOff size={14} aria-hidden="true" />
+                  )}
+                  <span>{micPrompting ? 'Allow mic...' : 'Allow Mic'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={talkDisabled}
+                  onPointerDown={handlePointerDown}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onKeyDown={handleKeyDown}
+                  onKeyUp={handleKeyUp}
+                  aria-pressed={isTalkingMe}
+                  aria-label={
+                    isTalkingPartner
+                      ? `${partnerName} is talking`
+                      : isTalkingMe
+                        ? 'Release to stop talking'
+                        : 'Hold to talk'
+                  }
+                  className={`inline-flex min-h-10 touch-none select-none items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition-transform active:scale-95 ${
+                    talkDisabled ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'
+                  } ${isTalkingMe ? '' : 'hw-btn-primary'}`}
+                  style={
+                    isTalkingMe
                       ? {
-                          backgroundColor: 'var(--hw-surface-muted)',
-                          color: 'var(--hw-text-muted)',
+                          backgroundColor: 'var(--hw-danger)',
+                          color: '#ffffff',
                         }
-                      : undefined
-                }
-              >
-                {micUnavailable ? (
-                  <MicOff size={14} aria-hidden="true" />
-                ) : (
+                      : isTalkingPartner
+                        ? {
+                            backgroundColor: 'var(--hw-surface-muted)',
+                            color: 'var(--hw-text-muted)',
+                          }
+                        : undefined
+                  }
+                >
                   <Mic size={14} aria-hidden="true" />
-                )}
-                <span>
-                  {isTalkingPartner
-                    ? `${partnerName} is talking`
-                    : isTalkingMe
-                      ? `Talking (${formatCountdown(remainingSeconds)})`
-                      : micUnavailable
-                        ? 'Listen Only'
+                  <span>
+                    {isTalkingPartner
+                      ? `${partnerName} is talking`
+                      : isTalkingMe
+                        ? `Talking (${formatCountdown(remainingSeconds)})`
                         : 'Hold to Talk'}
-                </span>
-              </button>
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

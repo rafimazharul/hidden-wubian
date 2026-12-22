@@ -31,12 +31,15 @@ export function useVoiceWalkieTalkie({
   const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
   // 'unknown' | 'ready' | 'denied' | 'missing' | 'unsupported'
   const [micStatus, setMicStatus] = useState('unknown');
+  const [micPrompting, setMicPrompting] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState('');
 
   const remoteAudioRef = useRef(null);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
+  const micPromiseRef = useRef(null);
+  const audioSenderRef = useRef(null);
   const pendingIceRef = useRef([]);
   const watchdogRef = useRef(null);
   const disconnectGraceRef = useRef(null);
@@ -165,6 +168,7 @@ export function useVoiceWalkieTalkie({
       }
       pcRef.current = null;
     }
+    audioSenderRef.current = null;
 
     if (!keepLocalStream && localStreamRef.current) {
       for (const track of localStreamRef.current.getTracks()) {
@@ -176,6 +180,7 @@ export function useVoiceWalkieTalkie({
         }
       }
       localStreamRef.current = null;
+      setMicStatus('unknown');
     }
 
     remoteStreamRef.current = null;
@@ -195,6 +200,7 @@ export function useVoiceWalkieTalkie({
   }, [clearTimers]);
 
   // Acquire microphone cleanly inside a direct user tap gesture (tracks stay disabled until server grants floor)
+  // Deduplicates concurrent calls and falls back to simple { audio: true } on constrained mobile hardware.
   const acquireMicrophone = useCallback(async () => {
     if (localStreamRef.current) {
       const hasLiveTrack = localStreamRef.current
@@ -210,42 +216,112 @@ export function useVoiceWalkieTalkie({
       localStreamRef.current = null;
     }
 
+    // Never fire overlapping getUserMedia() prompts on rapid double-tap or signaling race
+    if (micPromiseRef.current) {
+      return micPromiseRef.current;
+    }
+
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
       setMicStatus('unsupported');
       showNotice('Voice microphone requires HTTPS — listen-only mode.', 5000);
       return null;
     }
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
-      for (const track of stream.getAudioTracks()) {
-        track.enabled = false; // NEVER transmit audio until server grants floor
+    setMicPrompting(true);
+    const requestPromise = (async () => {
+      try {
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video: false,
+          });
+        } catch (firstErr) {
+          const name = firstErr?.name || '';
+          // On mobile/Bluetooth headsets, constraint objects can fail with OverconstrainedError/NotReadableError/AbortError
+          if (
+            name !== 'NotAllowedError' &&
+            name !== 'PermissionDeniedError' &&
+            name !== 'NotFoundError' &&
+            name !== 'DevicesNotFoundError'
+          ) {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          } else {
+            throw firstErr;
+          }
+        }
+
+        for (const track of stream.getAudioTracks()) {
+          track.enabled = false; // NEVER transmit audio until server grants floor
+        }
+        localStreamRef.current = stream;
+        setMicStatus('ready');
+        return stream;
+      } catch (err) {
+        const name = err?.name || '';
+        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+          setMicStatus('denied');
+          showNotice(
+            'Microphone blocked. Tap "Allow Mic" or enable Microphone in browser site settings.',
+            6000
+          );
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setMicStatus('missing');
+          showNotice('No microphone detected — listen-only mode.', 5000);
+        } else {
+          setMicStatus('unsupported');
+          showNotice('Could not open microphone — tap "Allow Mic" to retry.', 5000);
+        }
+        return null;
+      } finally {
+        micPromiseRef.current = null;
+        setMicPrompting(false);
       }
-      localStreamRef.current = stream;
-      setMicStatus('ready');
-      return stream;
-    } catch (err) {
-      const name = err?.name || '';
-      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-        setMicStatus('denied');
-        showNotice('Microphone permission denied — listen-only mode.', 5000);
-      } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-        setMicStatus('missing');
-        showNotice('No microphone detected — listen-only mode.', 5000);
-      } else {
-        setMicStatus('unsupported');
-        showNotice('Could not access microphone — listen-only mode.', 5000);
-      }
-      return null;
-    }
+    })();
+
+    micPromiseRef.current = requestPromise;
+    return requestPromise;
   }, [showNotice]);
+
+  // Allow user to retry/enable microphone mid-call without disconnecting voice!
+  const enableMicInActiveVoice = useCallback(async () => {
+    const stream = await acquireMicrophone();
+    if (!stream) return false;
+    const track = stream.getAudioTracks()[0];
+    if (!track) return false;
+    track.enabled = false;
+
+    const pc = pcRef.current;
+    if (pc && audioSenderRef.current) {
+      try {
+        await audioSenderRef.current.replaceTrack(track);
+        setVoiceNotice('');
+        showNotice('Microphone ready! Hold to talk.', 3000);
+        return true;
+      } catch {
+        // Fallback below
+      }
+    }
+    if (pc) {
+      try {
+        const existingSender = pc.getSenders().find((s) => !s.track || s.track.kind === 'audio');
+        if (existingSender) {
+          await existingSender.replaceTrack(track);
+          audioSenderRef.current = existingSender;
+          setVoiceNotice('');
+          showNotice('Microphone ready! Hold to talk.', 3000);
+          return true;
+        }
+      } catch {
+        // Ignore
+      }
+    }
+    return true;
+  }, [acquireMicrophone, showNotice]);
 
   const stopVoice = useCallback(
     async (reason = 'stopped') => {
@@ -321,7 +397,7 @@ export function useVoiceWalkieTalkie({
   }, [unlockAudio, micStatus, emitWithAck, showNotice, syncAudioGating]);
 
   const requestVoice = useCallback(async () => {
-    unlockAudio();
+    if (micPromiseRef.current) return;
     if (!voiceEnabled) {
       showNotice('Voice chat is currently disabled by the admin.', 4000);
       return;
@@ -335,8 +411,10 @@ export function useVoiceWalkieTalkie({
       return;
     }
     setVoiceNotice('');
-    // Prompt for microphone permission directly inside the user tap gesture (tracks remain muted)
-    await acquireMicrophone();
+    // Trigger getUserMedia FIRST synchronously inside the user tap gesture so mobile browsers always show the permission prompt
+    const micPromise = acquireMicrophone();
+    unlockAudio();
+    await micPromise;
     const res = await emitWithAck('voice:request', {});
     if (!res?.ok) {
       teardownPeer();
@@ -349,7 +427,7 @@ export function useVoiceWalkieTalkie({
   const respondVoice = useCallback(
     async (accept) => {
       if (accept) {
-        unlockAudio();
+        if (micPromiseRef.current) return;
         if (typeof window === 'undefined' || !window.RTCPeerConnection) {
           showNotice('Voice chat is not supported in this browser.', 4000);
           await emitWithAck('voice:respond', { accept: false });
@@ -362,8 +440,10 @@ export function useVoiceWalkieTalkie({
           setVoiceState('off');
           return;
         }
-        // Acquire microphone directly inside the Accept tap gesture (tracks remain muted)
-        await acquireMicrophone();
+        // Trigger getUserMedia FIRST synchronously inside the Accept tap gesture
+        const micPromise = acquireMicrophone();
+        unlockAudio();
+        await micPromise;
       }
       const res = await emitWithAck('voice:respond', { accept: Boolean(accept) });
       if (!res?.ok) {
@@ -397,8 +477,9 @@ export function useVoiceWalkieTalkie({
       });
       pcRef.current = pc;
 
-      // Reuse already-acquired local mic stream (from user tap), or attempt acquisition as fallback
-      const stream = localStreamRef.current || (await acquireMicrophone());
+      // Reuse already-acquired local mic stream (or wait for in-flight tap prompt)
+      const stream =
+        localStreamRef.current || (micPromiseRef.current ? await micPromiseRef.current : null);
 
       // If voice was stopped while waiting for getUserMedia permission prompt, abort cleanly
       if (pcRef.current !== pc) {
@@ -412,11 +493,13 @@ export function useVoiceWalkieTalkie({
       if (stream && stream.getAudioTracks().length > 0) {
         for (const track of stream.getAudioTracks()) {
           track.enabled = false; // NEVER transmit audio until server grants floor
-          pc.addTrack(track, stream);
+          audioSenderRef.current = pc.addTrack(track, stream);
         }
       } else {
+        // Use sendrecv transceiver so tapping "Allow Mic" mid-call can attach a track immediately via replaceTrack()
         try {
-          pc.addTransceiver('audio', { direction: 'recvonly' });
+          const transceiver = pc.addTransceiver('audio', { direction: 'sendrecv' });
+          audioSenderRef.current = transceiver.sender;
         } catch {
           // Older Safari fallback handled via offerToReceiveAudio
         }
@@ -696,11 +779,13 @@ export function useVoiceWalkieTalkie({
     setIncomingMuted,
     needsAudioUnlock,
     micStatus,
+    micPrompting,
     voiceNotice,
     setVoiceNotice,
     remoteAudioRef,
     requestVoice,
     respondVoice,
+    enableMicInActiveVoice,
     startTalking,
     releaseFloor,
     stopVoice,

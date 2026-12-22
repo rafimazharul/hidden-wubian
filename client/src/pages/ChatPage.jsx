@@ -692,13 +692,17 @@ export function ChatPage() {
           <button
             type="button"
             onClick={() => void voice.requestVoice()}
-            disabled={!socketConnected}
+            disabled={!socketConnected || voice.micPrompting}
             aria-label="Request push-to-talk voice"
             className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-45"
             style={{ borderColor: 'var(--hw-accent)', color: 'var(--hw-accent)' }}
           >
-            <Radio size={13} aria-hidden="true" />
-            <span>Voice</span>
+            {voice.micPrompting ? (
+              <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <Radio size={13} aria-hidden="true" />
+            )}
+            <span>{voice.micPrompting ? 'Allow mic...' : 'Voice'}</span>
           </button>
         )}
 
@@ -1240,13 +1244,17 @@ export function ChatPage() {
                     <button
                       type="button"
                       onClick={() => void voice.requestVoice()}
-                      disabled={!socketConnected}
+                      disabled={!socketConnected || voice.micPrompting}
                       aria-label="Request push-to-talk voice"
                       className="hw-glass pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-100 disabled:opacity-45"
                       style={{ color: 'var(--hw-accent)' }}
                     >
-                      <Radio size={11} aria-hidden="true" />
-                      <span>Voice</span>
+                      {voice.micPrompting ? (
+                        <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Radio size={11} aria-hidden="true" />
+                      )}
+                      <span>{voice.micPrompting ? 'Allow mic...' : 'Voice'}</span>
                     </button>
                   )}
                 </div>
