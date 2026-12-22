@@ -1,7 +1,10 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import rateLimit from 'express-rate-limit';
 import { Block, Friendship } from '../models/index.js';
 import { ensureAnonIdentity, requireGateVerified } from '../middleware/anonIdentity.js';
+import { invalidateBlockCachePair } from '../services/cacheService.js';
+import { getClientIp } from '../utils/clientIp.js';
 import {
   canUserRenameFriend,
   getFriendLabelForUser,
@@ -10,6 +13,15 @@ import {
 
 export function createFriendsRouter({ getChatManager, getFriendInviteManager } = {}) {
   const router = express.Router();
+
+  const friendMutationLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    keyGenerator: (req) => getClientIp(req),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many friend actions. Please wait a few minutes.' },
+  });
 
   // List all accepted friends with live online / inChat status (never leaks raw anonIds)
   router.get('/', ensureAnonIdentity, requireGateVerified, async (req, res, next) => {
@@ -53,6 +65,7 @@ export function createFriendsRouter({ getChatManager, getFriendInviteManager } =
   // One-time private nickname rename for a friend (allowed once per user per friendship, pending or accepted)
   router.post(
     '/:friendshipId/rename',
+    friendMutationLimiter,
     ensureAnonIdentity,
     requireGateVerified,
     async (req, res, next) => {
@@ -107,6 +120,7 @@ export function createFriendsRouter({ getChatManager, getFriendInviteManager } =
   // Unfriend a friend (verifies ownership strictly on server)
   router.post(
     '/:friendshipId/remove',
+    friendMutationLimiter,
     ensureAnonIdentity,
     requireGateVerified,
     async (req, res, next) => {
@@ -146,6 +160,7 @@ export function createFriendsRouter({ getChatManager, getFriendInviteManager } =
   // Block a friend directly from the Friends page (also removes friendship & ends chat if active)
   router.post(
     '/:friendshipId/block',
+    friendMutationLimiter,
     ensureAnonIdentity,
     requireGateVerified,
     async (req, res, next) => {
@@ -167,6 +182,7 @@ export function createFriendsRouter({ getChatManager, getFriendInviteManager } =
           { $setOnInsert: { blockerId: req.anonId, blockedId: friendId, createdAt: new Date() } },
           { upsert: true }
         );
+        invalidateBlockCachePair(req.anonId, friendId);
         await Friendship.deleteOne({ _id: doc._id });
 
         const chatManager = typeof getChatManager === 'function' ? getChatManager() : null;

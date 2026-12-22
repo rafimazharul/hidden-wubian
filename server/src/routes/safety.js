@@ -11,6 +11,8 @@ import {
   ReportEvidence,
 } from '../models/index.js';
 import { ensureAnonIdentity, requireGateVerified } from '../middleware/anonIdentity.js';
+import { invalidateBlockCachePair } from '../services/cacheService.js';
+import { getClientIp } from '../utils/clientIp.js';
 import { getDayKey } from '../utils/dateKey.js';
 import { MAX_RECENT_MESSAGES } from '../socket/chatManager.js';
 
@@ -26,6 +28,7 @@ async function blockUserPair(blockerId, blockedId, chatManager) {
     { $setOnInsert: { blockerId, blockedId, createdAt: new Date() } },
     { upsert: true }
   );
+  invalidateBlockCachePair(blockerId, blockedId);
 
   // Remove any friendship between the two users
   const { pairKey } = Friendship.makePair(blockerId, blockedId);
@@ -51,13 +54,28 @@ export function createSafetyRouter({ getChatManager, reportRateLimitMax = 10 } =
   const reportLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
     limit: reportRateLimitMax,
+    keyGenerator: (req) => getClientIp(req),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: { error: 'Too many reports submitted. Please try again later.' },
   });
 
+  const blockLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    keyGenerator: (req) => getClientIp(req),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many block actions. Please wait a few minutes.' },
+  });
+
   // One-tap block: ends current chat, removes friendship, prevents future rematching
-  router.post('/block', ensureAnonIdentity, requireGateVerified, async (req, res, next) => {
+  router.post(
+    '/block',
+    blockLimiter,
+    ensureAnonIdentity,
+    requireGateVerified,
+    async (req, res, next) => {
     try {
       const chatManager = typeof getChatManager === 'function' ? getChatManager() : null;
       const target = chatManager?.getReportableTarget(req.anonId);

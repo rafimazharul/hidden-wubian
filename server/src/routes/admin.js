@@ -1,5 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
   AdminAuditLog,
@@ -14,6 +15,12 @@ import {
   hashCampusAnswer,
 } from '../models/index.js';
 import { getDayKey } from '../utils/dateKey.js';
+import { getClientIp } from '../utils/clientIp.js';
+import {
+  invalidateBlockCachePair,
+  invalidateSiteConfigCache,
+  invalidateUserStatusCache,
+} from '../services/cacheService.js';
 import { refreshModerationWords } from '../moderation/service.js';
 import {
   AdminAuthManager,
@@ -73,10 +80,24 @@ export function createAdminRouter({
   getFriendInviteManager,
   kickBannedUser,
   authManager: customAuthManager,
+  loginRateLimitMax = 15,
 } = {}) {
   const router = express.Router();
   const authManager = customAuthManager || new AdminAuthManager();
   const { requireAdminAuth, requireAdminCsrf } = createAdminMiddleware(authManager);
+
+  // Pre-bcrypt IP rate limiter to prevent CPU-exhaustion floods on Render 0.1 vCPU
+  const adminLoginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: loginRateLimitMax,
+    keyGenerator: (req) => getClientIp(req),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: {
+      error: 'Too many login requests from this network. Please try again later.',
+      locked: true,
+    },
+  });
 
   // Check current admin session (returns csrfToken only when authenticated)
   router.get('/me', (req, res) => {
@@ -96,15 +117,15 @@ export function createAdminRouter({
     });
   });
 
-  // Single-admin login (bcrypt hash check + 5-failure lockout + HttpOnly SameSite=Strict cookie)
-  router.post('/login', async (req, res, next) => {
+  // Single-admin login (pre-bcrypt limiter + bcrypt hash check + per-IP 5-failure lockout + HttpOnly SameSite=Strict cookie)
+  router.post('/login', adminLoginLimiter, async (req, res, next) => {
     try {
       const parsed = loginSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid login input.' });
       }
 
-      const ipKey = req.ip || 'unknown';
+      const ipKey = getClientIp(req);
       const result = await authManager.verifyCredentials(
         parsed.data.email,
         parsed.data.password,
@@ -412,6 +433,8 @@ export function createAdminRouter({
         return res.status(404).json({ error: 'Anonymous user not found.' });
       }
 
+      invalidateUserStatusCache(anonId);
+
       const chatManager = typeof getChatManager === 'function' ? getChatManager() : null;
       const inviteManager =
         typeof getFriendInviteManager === 'function' ? getFriendInviteManager() : null;
@@ -456,6 +479,7 @@ export function createAdminRouter({
         return res.status(404).json({ error: 'Anonymous user not found.' });
       }
 
+      invalidateUserStatusCache(anonId);
       await writeAudit('UNBAN_USER', anonId, 'User unbanned and strikes reset');
       return res.json({ ok: true, banned: false, anonId });
     } catch (err) {
@@ -493,6 +517,8 @@ export function createAdminRouter({
         return res.status(404).json({ error: 'Block record not found.' });
       }
 
+      invalidateBlockCachePair(deleted.blockerId, deleted.blockedId);
+
       await writeAudit(
         'UNBLOCK_PAIR',
         String(deleted._id),
@@ -521,6 +547,7 @@ export function createAdminRouter({
       }
 
       await SiteConfig.updateOne({ _id: 'global' }, { $set: updates });
+      invalidateSiteConfigCache();
       await writeAudit(
         'UPDATE_CAMPUS_GATE',
         'global',
@@ -549,6 +576,7 @@ export function createAdminRouter({
       };
 
       await SiteConfig.updateOne({ _id: 'global' }, { $set: updates });
+      invalidateSiteConfigCache();
       await writeAudit(
         'UPDATE_MAINTENANCE',
         'global',
@@ -573,6 +601,7 @@ export function createAdminRouter({
         { _id: 'global' },
         { $set: { announcement: parsed.data.announcement } }
       );
+      invalidateSiteConfigCache();
       await writeAudit(
         'UPDATE_ANNOUNCEMENT',
         'global',
@@ -604,6 +633,7 @@ export function createAdminRouter({
         { _id: 'global' },
         { $set: { blockedWords, blockedWordsSeeded: true } }
       );
+      invalidateSiteConfigCache();
       refreshModerationWords(blockedWords);
 
       await writeAudit(

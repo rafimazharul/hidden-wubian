@@ -58,6 +58,9 @@ const friendshipSchema = new mongoose.Schema(
   }
 );
 
+friendshipSchema.index({ status: 1, userA: 1 });
+friendshipSchema.index({ status: 1, userB: 1 });
+
 friendshipSchema.statics.makePair = function makePair(id1, id2) {
   const [userA, userB] = id1 < id2 ? [id1, id2] : [id2, id1];
   return { userA, userB, pairKey: `${userA}:${userB}` };

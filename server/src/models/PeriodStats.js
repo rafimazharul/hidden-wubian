@@ -25,5 +25,7 @@ const periodStatsSchema = new mongoose.Schema(
   }
 );
 
+periodStatsSchema.index({ periodType: 1, periodKey: -1 });
+
 export const PeriodStats =
   mongoose.models.PeriodStats || mongoose.model('PeriodStats', periodStatsSchema);

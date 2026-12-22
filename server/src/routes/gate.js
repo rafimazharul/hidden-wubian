@@ -3,7 +3,9 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { AnonUser, SiteConfig, verifyCampusAnswer } from '../models/index.js';
 import { ensureAnonIdentity } from '../middleware/anonIdentity.js';
+import { getCachedSiteConfig, setCachedUserStatus } from '../services/cacheService.js';
 import { recordPageVisit } from '../services/statsService.js';
+import { getClientIp } from '../utils/clientIp.js';
 import { createSocketToken, SOCKET_TOKEN_TTL_SECONDS } from '../utils/socketToken.js';
 
 const verifySchema = z.object({
@@ -19,6 +21,7 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
   const verifyLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: gateRateLimitMax,
+    keyGenerator: (req) => getClientIp(req),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     skipSuccessfulRequests: true,
@@ -27,15 +30,25 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
     },
   });
 
-  // Returns current anonymous session gate status + campus question (never leaks answer hash)
+  const socketTokenLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 30,
+    keyGenerator: (req) => getClientIp(req),
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: 'Too many reconnect token requests. Please wait a moment.' },
+  });
+
+  // Returns current anonymous session gate status + campus question (cached 60s; never leaks answer hash)
   router.get('/status', ensureAnonIdentity, async (req, res, next) => {
     try {
-      const config = await SiteConfig.findById('global')
-        .select('campusQuestion maintenanceMode maintenanceMessage announcement -_id')
-        .lean();
+      const config = await getCachedSiteConfig();
 
-      // Record aggregate visit cleanly in background
-      void recordPageVisit(req.anonId, { isNewVisit: req.query.visit === '1' });
+      // Record aggregate visit cleanly in background, reusing req.anonUser to avoid a duplicate DB read
+      void recordPageVisit(req.anonId, {
+        isNewVisit: req.query.visit === '1',
+        existingUser: req.anonUser,
+      });
 
       const user = req.anonUser;
       const now = Date.now();
@@ -110,6 +123,12 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
         }
       );
 
+      setCachedUserStatus(req.anonId, {
+        gateVerified: true,
+        ageConfirmed: true,
+        banned: false,
+      });
+
       return res.json({ verified: true });
     } catch (err) {
       return next(err);
@@ -117,7 +136,7 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
   });
 
   // Short-lived signed token for direct Socket.IO auth to Render while cookies stay first-party on Vercel
-  router.get('/socket-token', ensureAnonIdentity, (req, res) => {
+  router.get('/socket-token', socketTokenLimiter, ensureAnonIdentity, (req, res) => {
     res.set('Cache-Control', 'no-store');
     const token = createSocketToken(req.anonId);
     return res.json({

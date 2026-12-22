@@ -14,6 +14,11 @@ const SPAM_WINDOW_MS = 5000;
 const SPAM_MAX_MESSAGES = 6;
 const SPAM_MAX_REPEAT = 3;
 const REPORT_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
+const MAX_LAST_PARTNER_ENTRIES = 2000;
+const MAX_SPAM_TRACKER_ENTRIES = 2000;
+const MAX_ENDED_SNAPSHOT_ENTRIES = 1000;
+const SPAM_TRACKER_IDLE_MS = 2 * 60 * 1000;
+const CLEANUP_INTERVAL_MS = 60 * 1000;
 
 function formatReactionsForViewer(reactionsByUser, viewerId) {
   if (!reactionsByUser || reactionsByUser.size === 0) return [];
@@ -64,9 +69,24 @@ export class ChatManager {
     this.lastPartnerId = new Map();
     // anonId -> { partnerId, chatId, type, recentMessages, endedAt }
     this.recentEndedSnapshots = new Map();
-    // anonId -> { timestamps: number[], lastText: string, repeatCount: number }
+    // anonId -> { timestamps: number[], lastText: string, repeatCount: number, lastActiveAt: number }
     this.spamTracker = new Map();
     this.matchingInProgress = false;
+
+    this.cleanupTimer = setInterval(() => {
+      this.pruneStaleState();
+    }, CLEANUP_INTERVAL_MS);
+    this.cleanupTimer.unref?.();
+  }
+
+  setBoundedMapEntry(map, key, value, maxEntries) {
+    if (map.has(key)) {
+      map.delete(key);
+    } else if (map.size >= maxEntries) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    map.set(key, value);
   }
 
   getOnlineUserCount() {
@@ -474,8 +494,8 @@ export class ChatManager {
     this.userActiveChat.set(userA, chatId);
     this.userActiveChat.set(userB, chatId);
     if (type === 'random') {
-      this.lastPartnerId.set(userA, userB);
-      this.lastPartnerId.set(userB, userA);
+      this.setBoundedMapEntry(this.lastPartnerId, userA, userB, MAX_LAST_PARTNER_ENTRIES);
+      this.setBoundedMapEntry(this.lastPartnerId, userB, userA, MAX_LAST_PARTNER_ENTRIES);
     }
 
     for (const uid of [userA, userB]) {
@@ -516,9 +536,10 @@ export class ChatManager {
     const now = Date.now();
     let tracker = this.spamTracker.get(anonId);
     if (!tracker) {
-      tracker = { timestamps: [], lastText: '', repeatCount: 0 };
-      this.spamTracker.set(anonId, tracker);
+      tracker = { timestamps: [], lastText: '', repeatCount: 0, lastActiveAt: now };
+      this.setBoundedMapEntry(this.spamTracker, anonId, tracker, MAX_SPAM_TRACKER_ENTRIES);
     }
+    tracker.lastActiveAt = now;
 
     tracker.timestamps = tracker.timestamps.filter((ts) => now - ts < SPAM_WINDOW_MS);
     if (tracker.timestamps.length >= SPAM_MAX_MESSAGES) {
@@ -798,8 +819,18 @@ export class ChatManager {
       recentMessages: [...session.recentMessages],
       endedAt: now,
     };
-    this.recentEndedSnapshots.set(userA, { ...snapshotBase, partnerId: userB });
-    this.recentEndedSnapshots.set(userB, { ...snapshotBase, partnerId: userA });
+    this.setBoundedMapEntry(
+      this.recentEndedSnapshots,
+      userA,
+      { ...snapshotBase, partnerId: userB },
+      MAX_ENDED_SNAPSHOT_ENTRIES
+    );
+    this.setBoundedMapEntry(
+      this.recentEndedSnapshots,
+      userB,
+      { ...snapshotBase, partnerId: userA },
+      MAX_ENDED_SNAPSHOT_ENTRIES
+    );
 
     this.activeChats.delete(chatId);
     this.userActiveChat.delete(userA);
@@ -869,7 +900,26 @@ export class ChatManager {
     }
   }
 
+  pruneStaleState(now = Date.now()) {
+    this.pruneEndedSnapshots(now);
+    for (const [uid, tracker] of this.spamTracker.entries()) {
+      const last = tracker.lastActiveAt || tracker.timestamps[tracker.timestamps.length - 1] || 0;
+      if (now - last > SPAM_TRACKER_IDLE_MS && !this.userActiveChat.has(uid)) {
+        this.spamTracker.delete(uid);
+      }
+    }
+    while (this.lastPartnerId.size > MAX_LAST_PARTNER_ENTRIES) {
+      const oldest = this.lastPartnerId.keys().next().value;
+      if (oldest === undefined) break;
+      this.lastPartnerId.delete(oldest);
+    }
+  }
+
   clearAllTimers() {
+    if (this.cleanupTimer) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
     for (const entry of this.waitingQueue) {
       this.clearQueueEntryTimer(entry);
     }

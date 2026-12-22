@@ -17,7 +17,7 @@ export async function recordChatStarted(chatType = 'random') {
   }
 }
 
-export async function recordPageVisit(anonId, { isNewVisit = false } = {}) {
+export async function recordPageVisit(anonId, { isNewVisit = false, existingUser = null } = {}) {
   if (!getDatabaseState().connected || !anonId) return;
 
   const now = new Date();
@@ -26,9 +26,11 @@ export async function recordPageVisit(anonId, { isNewVisit = false } = {}) {
   const monthKey = getMonthKey(now);
 
   try {
-    const user = await AnonUser.findOne({ anonId })
-      .select('firstVisitDate lastVisitDate lastVisitWeek lastVisitMonth')
-      .lean();
+    const user =
+      existingUser ||
+      (await AnonUser.findOne({ anonId })
+        .select('firstVisitDate lastVisitDate lastVisitWeek lastVisitMonth')
+        .lean());
     if (!user) return;
 
     const isFirstEver = !user.firstVisitDate || user.firstVisitDate === dayKey;

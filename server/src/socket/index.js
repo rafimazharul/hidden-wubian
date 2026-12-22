@@ -1,14 +1,21 @@
 import mongoose from 'mongoose';
 import { Server } from 'socket.io';
 import { env } from '../config/env.js';
-import { AnonUser, Block, DailyStats, Friendship, SiteConfig } from '../models/index.js';
+import { DailyStats, Friendship } from '../models/index.js';
 import { readSignedAnonIdFromCookieHeader } from '../utils/cookies.js';
 import { verifySocketToken } from '../utils/socketToken.js';
 import { getDayKey } from '../utils/dateKey.js';
+import { getClientIpFromHeaders } from '../utils/clientIp.js';
 import {
   canUserRenameFriend,
   getFriendLabelForUser,
 } from '../utils/friendLabel.js';
+import {
+  getCachedAreBlocked,
+  getCachedSiteConfig,
+  getCachedUserStatus,
+  pruneExpiredCaches,
+} from '../services/cacheService.js';
 import { recordChatStarted } from '../services/statsService.js';
 import {
   checkMessageModeration,
@@ -17,15 +24,16 @@ import {
 } from '../moderation/service.js';
 import { ChatManager, MIN_MESSAGES_FOR_FRIEND } from './chatManager.js';
 import { FriendInviteManager } from './friendManager.js';
+import { DEFAULT_SOCKET_EVENT_LIMITS, SocketEventRateLimiter } from './rateLimiter.js';
+
+const DEFAULT_MAX_TOTAL_SOCKETS = 400;
+const DEFAULT_MAX_SOCKETS_PER_IP = 12;
+const DEFAULT_MAX_SOCKETS_PER_USER = 4;
+const DEFAULT_MAX_RSS_BYTES = 440 * 1024 * 1024;
+const ONLINE_COUNT_DEBOUNCE_MS = 2000;
 
 async function checkBlockedPair(userA, userB) {
-  const exists = await Block.exists({
-    $or: [
-      { blockerId: userA, blockedId: userB },
-      { blockerId: userB, blockedId: userA },
-    ],
-  });
-  return Boolean(exists);
+  return getCachedAreBlocked(userA, userB);
 }
 
 async function verifyFriendshipAndUnblocked(anonId, friendshipId) {
@@ -47,8 +55,27 @@ async function verifyFriendshipAndUnblocked(anonId, friendshipId) {
   return { ok: true, friendId, friendship: doc };
 }
 
-export function createSocketServer(httpServer, { chatManager: customChatManager } = {}) {
+export function createSocketServer(
+  httpServer,
+  {
+    chatManager: customChatManager,
+    maxTotalSockets = DEFAULT_MAX_TOTAL_SOCKETS,
+    maxSocketsPerIp = DEFAULT_MAX_SOCKETS_PER_IP,
+    maxSocketsPerUser = DEFAULT_MAX_SOCKETS_PER_USER,
+    maxRssBytes = DEFAULT_MAX_RSS_BYTES,
+    onlineCountDebounceMs = ONLINE_COUNT_DEBOUNCE_MS,
+  } = {}
+) {
   const allowedOriginSet = new Set(env.allowedOrigins);
+  // ip -> count of active sockets (prevents single-IP connection flooding)
+  const socketsPerIp = new Map();
+  let totalSocketCount = 0;
+  let onlineBroadcastTimer = null;
+
+  const cachePruneTimer = setInterval(() => {
+    pruneExpiredCaches();
+  }, 60 * 1000);
+  cachePruneTimer.unref?.();
 
   const io = new Server(httpServer, {
     cors: {
@@ -110,16 +137,52 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
   });
 
   const broadcastOnlineCount = () => {
-    io.emit('online:count', { count: chatManager.getOnlineUserCount() });
+    if (onlineCountDebounceMs <= 0) {
+      io.emit('online:count', { count: chatManager.getOnlineUserCount() });
+      return;
+    }
+    if (onlineBroadcastTimer) return;
+    onlineBroadcastTimer = setTimeout(() => {
+      onlineBroadcastTimer = null;
+      io.emit('online:count', { count: chatManager.getOnlineUserCount() });
+    }, onlineCountDebounceMs);
+    onlineBroadcastTimer.unref?.();
   };
 
   // Authenticate socket via short-lived HMAC token (Vercel -> Render) OR signed HttpOnly cookie (same-origin)
+  // Also enforces global, per-IP, per-user connection limits & memory overload protection
   io.use(async (socket, next) => {
     try {
+      if (maxRssBytes > 0 && process.memoryUsage().rss > maxRssBytes) {
+        return next(new Error('Server is temporarily at capacity. Please retry shortly.'));
+      }
+
+      if (totalSocketCount >= maxTotalSockets) {
+        return next(new Error('Chat server is full right now. Please retry shortly.'));
+      }
+
+      const clientIp = getClientIpFromHeaders(
+        socket.handshake.headers,
+        socket.handshake.address || 'unknown'
+      );
+      const currentIpCount = socketsPerIp.get(clientIp) || 0;
+      if (currentIpCount >= maxSocketsPerIp) {
+        return next(new Error('Too many concurrent connections from your network.'));
+      }
+
       const authToken = socket.handshake.auth?.token;
       const tokenAnonId = verifySocketToken(authToken);
       const cookieAnonId = readSignedAnonIdFromCookieHeader(socket.handshake.headers.cookie);
       const anonId = tokenAnonId || cookieAnonId;
+
+      if (anonId) {
+        const existingTabs = chatManager.userSockets.get(anonId)?.size || 0;
+        if (existingTabs >= maxSocketsPerUser) {
+          return next(new Error('Too many open chat tabs for this browser session.'));
+        }
+      }
+
+      socket.data.clientIp = clientIp;
       socket.data.anonId = anonId;
       socket.data.verified = false;
       socket.data.banned = false;
@@ -128,11 +191,10 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
         return next();
       }
 
+      // Use short-lived caches (30s user, 60s siteConfig) to avoid hammering Atlas M0 on reconnect spikes
       const [user, config] = await Promise.all([
-        AnonUser.findOne({ anonId })
-          .select('gateVerified ageConfirmed banned banReason restrictedUntil')
-          .lean(),
-        SiteConfig.findById('global').select('maintenanceMode maintenanceMessage').lean(),
+        getCachedUserStatus(anonId),
+        getCachedSiteConfig(),
       ]);
 
       if (!user) return next();
@@ -154,10 +216,26 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
   });
 
   io.on('connection', (socket) => {
-    const { anonId, verified } = socket.data;
+    const { anonId, verified, clientIp } = socket.data;
+    totalSocketCount += 1;
+    socketsPerIp.set(clientIp || 'unknown', (socketsPerIp.get(clientIp || 'unknown') || 0) + 1);
+
+    const eventLimiter = new SocketEventRateLimiter(DEFAULT_SOCKET_EVENT_LIMITS);
+    const checkEventRate = (eventName, ack, silent = false) => {
+      if (eventLimiter.allow(eventName)) return true;
+      if (!silent) {
+        ack?.({
+          ok: false,
+          rateLimited: true,
+          error: 'Too many actions too quickly. Please slow down.',
+        });
+      }
+      return false;
+    };
 
     if (verified && anonId) {
       chatManager.registerSocket(anonId, socket);
+      socket.emit('online:count', { count: chatManager.getOnlineUserCount() });
       broadcastOnlineCount();
     } else {
       socket.emit('online:count', { count: chatManager.getOnlineUserCount() });
@@ -182,8 +260,8 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     const ensureNotRestrictedOrMaintenance = async (ack) => {
       const [user, config] = await Promise.all([
-        AnonUser.findOne({ anonId }).select('banned').lean(),
-        SiteConfig.findById('global').select('maintenanceMode maintenanceMessage').lean(),
+        getCachedUserStatus(anonId),
+        getCachedSiteConfig(),
       ]);
 
       if (config?.maintenanceMode) {
@@ -213,6 +291,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     socket.on('chat:find', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('chat:find', ack)) return;
       try {
         if (!(await ensureNotRestrictedOrMaintenance(ack))) return;
         const interests = Array.isArray(payload?.interests) ? payload.interests : [];
@@ -232,6 +311,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     socket.on('chat:message', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('chat:message', ack)) return;
 
       const restriction = await getActiveRestriction(anonId);
       if (restriction.restricted) {
@@ -271,6 +351,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     socket.on('chat:react', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('chat:react', ack)) return;
       const messageId = typeof payload === 'object' && payload !== null ? payload.messageId : '';
       const emoji = typeof payload === 'object' && payload !== null ? payload.emoji : '';
       const result = chatManager.toggleReaction(anonId, messageId, emoji);
@@ -279,12 +360,14 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     socket.on('chat:typing', async (payload) => {
       if (!socket.data.verified || !anonId) return;
+      if (!checkEventRate('chat:typing', null, true)) return;
       const isTyping = Boolean(payload && payload.isTyping);
       chatManager.setTyping(anonId, isTyping);
     });
 
     socket.on('chat:seen', (payload) => {
       if (!socket.data.verified || !anonId) return;
+      if (!checkEventRate('chat:seen', null, true)) return;
       const messageId =
         typeof payload === 'object' && payload !== null ? payload.messageId : '';
       chatManager.markSeen(anonId, messageId);
@@ -298,6 +381,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     socket.on('chat:next', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('chat:next', ack)) return;
       try {
         if (!(await ensureNotRestrictedOrMaintenance(ack))) return;
         // If only 2 users are online on the entire site, Next cannot find another partner
@@ -322,6 +406,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
     // In-chat Add Friend request (server enforces 5+ messages each in the same conversation)
     socket.on('friend:request', async (_payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('friend:request', ack)) return;
       try {
         const session = chatManager.getActiveSession(anonId);
         if (!session || session.type !== 'random') {
@@ -443,6 +528,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
     // Accept or decline an in-chat friend request
     socket.on('friend:request_respond', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('friend:request_respond', ack)) return;
       try {
         const accept = Boolean(payload && payload.accept);
         const session = chatManager.getActiveSession(anonId);
@@ -518,6 +604,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
     // Friend chat invite -> private room friend:<friendshipId>
     socket.on('friend:invite', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('friend:invite', ack)) return;
       try {
         if (!(await ensureNotRestrictedOrMaintenance(ack))) return;
         const friendshipId = typeof payload === 'object' ? payload?.friendshipId : '';
@@ -531,6 +618,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
     socket.on('friend:invite_respond', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('friend:invite_respond', ack)) return;
       try {
         const inviteId = typeof payload === 'object' ? String(payload?.inviteId || '') : '';
         const accept = Boolean(payload && payload.accept);
@@ -551,6 +639,16 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
     });
 
     socket.on('disconnect', () => {
+      eventLimiter.clear();
+      totalSocketCount = Math.max(0, totalSocketCount - 1);
+      const ipKey = clientIp || 'unknown';
+      const remaining = (socketsPerIp.get(ipKey) || 1) - 1;
+      if (remaining <= 0) {
+        socketsPerIp.delete(ipKey);
+      } else {
+        socketsPerIp.set(ipKey, remaining);
+      }
+
       if (socket.data.verified && anonId) {
         const { fullyDisconnected } = chatManager.unregisterSocket(anonId, socket);
         if (fullyDisconnected) {
@@ -572,11 +670,22 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
     }
   };
 
+  const clearAllTimers = () => {
+    if (onlineBroadcastTimer) {
+      clearTimeout(onlineBroadcastTimer);
+      onlineBroadcastTimer = null;
+    }
+    clearInterval(cachePruneTimer);
+    chatManager.clearAllTimers();
+    friendInviteManager.clearAllTimers();
+  };
+
   return {
     io,
     chatManager,
     friendInviteManager,
     kickBannedUser,
+    clearAllTimers,
     getLiveMetrics: () => chatManager.getMetrics(),
   };
 }

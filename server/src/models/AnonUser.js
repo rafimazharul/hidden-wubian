@@ -71,4 +71,6 @@ const anonUserSchema = new mongoose.Schema(
   }
 );
 
+anonUserSchema.index({ banned: 1, bannedAt: -1 });
+
 export const AnonUser = mongoose.models.AnonUser || mongoose.model('AnonUser', anonUserSchema);

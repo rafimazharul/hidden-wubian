@@ -23,5 +23,7 @@ const blockSchema = new mongoose.Schema(
 );
 
 blockSchema.index({ blockerId: 1, blockedId: 1 }, { unique: true });
+blockSchema.index({ blockedId: 1, blockerId: 1 });
+blockSchema.index({ createdAt: -1 });
 
 export const Block = mongoose.models.Block || mongoose.model('Block', blockSchema);

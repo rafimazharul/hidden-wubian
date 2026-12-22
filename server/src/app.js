@@ -8,7 +8,8 @@ import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
 import { getDatabaseState } from './db/connect.js';
-import { SiteConfig } from './models/index.js';
+import { getCachedSiteConfig } from './services/cacheService.js';
+import { getClientIp } from './utils/clientIp.js';
 import { createGateRouter } from './routes/gate.js';
 import { createSafetyRouter } from './routes/safety.js';
 import { createFriendsRouter } from './routes/friends.js';
@@ -17,6 +18,8 @@ import { createAdminRouter } from './routes/admin.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
+// Graceful overload threshold for Render 512 MB free RAM ceiling
+const DEFAULT_MAX_RSS_BYTES = 440 * 1024 * 1024;
 
 export function createApp({
   getLiveMetrics,
@@ -26,12 +29,18 @@ export function createApp({
   adminAuthManager,
   gateRateLimitMax,
   reportRateLimitMax,
+  adminLoginRateLimitMax,
+  maxNewIdentitiesPerIp,
+  maxRssBytes = DEFAULT_MAX_RSS_BYTES,
 } = {}) {
   const app = express();
 
   // Render runs behind a reverse proxy; trust the first proxy for Secure cookies & IP rate limits
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
+  if (Number.isInteger(maxNewIdentitiesPerIp)) {
+    app.set('maxNewIdentitiesPerIp', maxNewIdentitiesPerIp);
+  }
 
   app.use(
     helmet({
@@ -55,6 +64,18 @@ export function createApp({
 
   // Strict CORS locked exclusively to configured Vercel/dev origin(s)
   const allowedOriginSet = new Set(env.allowedOrigins);
+  const isOriginAllowed = (origin, req) => {
+    const normalized = String(origin || '').replace(/\/+$/, '');
+    if (!normalized) return true;
+    if (allowedOriginSet.has(normalized)) return true;
+    // Allow same-origin requests (e.g. local Express serving dist or matching Host)
+    const host = req.get('host');
+    if (host && (normalized === `https://${host}` || normalized === `http://${host}`)) {
+      return true;
+    }
+    return false;
+  };
+
   app.use((req, res, next) => {
     const origin = req.headers.origin;
     if (origin) {
@@ -69,6 +90,17 @@ export function createApp({
     }
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
+    }
+    return next();
+  });
+
+  // Block cross-origin state-changing API mutations from untrusted origins (CSRF defense-in-depth)
+  app.use('/api', (req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      const origin = req.headers.origin;
+      if (origin && !isOriginAllowed(origin, req)) {
+        return res.status(403).json({ error: 'Origin not allowed.' });
+      }
     }
     return next();
   });
@@ -94,50 +126,57 @@ export function createApp({
   app.use(express.json({ limit: '16kb' }));
   app.use(cookieParser(env.cookieSecret));
 
-  // General API rate limit
+  // General API rate limit (uses Vercel->Render safe client IP)
   const apiLimiter = rateLimit({
     windowMs: 60 * 1000,
     limit: 120,
+    keyGenerator: (req) => getClientIp(req),
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     message: { error: 'Too many requests. Please slow down.' },
   });
   app.use('/api', apiLimiter);
 
-  // Health check endpoint (used by Render & local verification)
+  // Graceful memory overload shedding for Render 512 MB free tier (keeps /api/health & /api/admin reachable)
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path.startsWith('/admin')) {
+      return next();
+    }
+    if (maxRssBytes > 0 && process.memoryUsage().rss > maxRssBytes) {
+      res.set('Retry-After', '10');
+      return res.status(503).json({
+        error: 'Server is currently busy. Please retry in a few seconds.',
+        overloaded: true,
+      });
+    }
+    return next();
+  });
+
+  // Minimal public health check endpoint (used by Render & monitoring without leaking internals)
   app.get('/api/health', (_req, res) => {
     const db = getDatabaseState();
-    const mem = process.memoryUsage();
     const live = typeof getLiveMetrics === 'function' ? getLiveMetrics() : { onlineUsers: 0 };
 
     res.status(db.connected ? 200 : 503).json({
       ok: db.connected,
       service: 'hidden-wubian',
-      phase: 6,
-      environment: env.nodeEnv,
-      uptimeSeconds: Math.floor(process.uptime()),
       database: {
-        status: db.status,
         connected: db.connected,
       },
-      memoryMB: {
-        rss: Math.round(mem.rss / (1024 * 1024)),
-        heapUsed: Math.round(mem.heapUsed / (1024 * 1024)),
+      live: {
+        onlineUsers: typeof live?.onlineUsers === 'number' ? live.onlineUsers : 0,
       },
-      live,
     });
   });
 
-  // Public site info (announcement, maintenance status — never leaks campusAnswerHash or blockedWords)
+  // Public site info (cached 60s; never leaks campusAnswerHash or blockedWords)
   app.get('/api/site-info', async (_req, res, next) => {
     try {
       const db = getDatabaseState();
       if (!db.connected) {
         return res.status(503).json({ error: 'Database unavailable' });
       }
-      const config = await SiteConfig.findById('global')
-        .select('maintenanceMode maintenanceMessage announcement -_id')
-        .lean();
+      const config = await getCachedSiteConfig();
 
       return res.json({
         maintenanceMode: Boolean(config?.maintenanceMode),
@@ -166,6 +205,7 @@ export function createApp({
       getFriendInviteManager,
       kickBannedUser,
       authManager: adminAuthManager,
+      loginRateLimitMax: adminLoginRateLimitMax,
     })
   );
 

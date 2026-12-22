@@ -6,6 +6,8 @@ export const ADMIN_COOKIE_NAME = 'hw_admin_session';
 export const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
 export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+const MAX_FAILED_IP_RECORDS = 2000;
+const FAILED_ATTEMPT_STALE_MS = 30 * 60 * 1000;
 
 function timingSafeEqualStr(a, b) {
   const bufA = Buffer.from(String(a || ''), 'utf8');
@@ -30,7 +32,8 @@ export class AdminAuthManager {
 
     // sessionId -> { email, csrfToken, createdAt, expiresAt }
     this.sessions = new Map();
-    // key (ip or 'global') -> { count, lockedUntil }
+    // Per-IP only (no global lockout key so attackers cannot DoS the real admin from another IP)
+    // ipKey -> { count, lockedUntil, lastAttemptAt }
     this.failedAttempts = new Map();
   }
 
@@ -38,36 +41,49 @@ export class AdminAuthManager {
     return Boolean(this.adminEmail && this.adminPasswordHash && this.adminPasswordHash.startsWith('$2'));
   }
 
-  getLockoutStatus(ipKey = 'unknown') {
-    const now = Date.now();
-    for (const key of [ipKey, 'global']) {
-      const record = this.failedAttempts.get(key);
-      if (record && record.lockedUntil && record.lockedUntil > now) {
-        return {
-          locked: true,
-          remainingSeconds: Math.ceil((record.lockedUntil - now) / 1000),
-        };
-      }
-      if (record && record.lockedUntil && record.lockedUntil <= now) {
+  pruneFailedAttempts(now = Date.now()) {
+    for (const [key, record] of this.failedAttempts.entries()) {
+      const lockExpired = record.lockedUntil && record.lockedUntil <= now;
+      const stale = !record.lockedUntil && now - (record.lastAttemptAt || 0) > FAILED_ATTEMPT_STALE_MS;
+      if (lockExpired || stale) {
         this.failedAttempts.delete(key);
       }
+    }
+    while (this.failedAttempts.size > MAX_FAILED_IP_RECORDS) {
+      const oldestKey = this.failedAttempts.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.failedAttempts.delete(oldestKey);
+    }
+  }
+
+  getLockoutStatus(ipKey = 'unknown') {
+    const now = Date.now();
+    const record = this.failedAttempts.get(ipKey);
+    if (record && record.lockedUntil && record.lockedUntil > now) {
+      return {
+        locked: true,
+        remainingSeconds: Math.ceil((record.lockedUntil - now) / 1000),
+      };
+    }
+    if (record && record.lockedUntil && record.lockedUntil <= now) {
+      this.failedAttempts.delete(ipKey);
     }
     return { locked: false, remainingSeconds: 0 };
   }
 
   recordFailure(ipKey = 'unknown') {
     const now = Date.now();
-    for (const key of [ipKey, 'global']) {
-      const existing = this.failedAttempts.get(key) || { count: 0, lockedUntil: null };
-      const count = existing.count + 1;
-      const lockedUntil = count >= this.maxFailedLogins ? now + this.lockoutMs : null;
-      this.failedAttempts.set(key, { count, lockedUntil });
+    if (this.failedAttempts.size >= MAX_FAILED_IP_RECORDS) {
+      this.pruneFailedAttempts(now);
     }
+    const existing = this.failedAttempts.get(ipKey) || { count: 0, lockedUntil: null, lastAttemptAt: now };
+    const count = existing.count + 1;
+    const lockedUntil = count >= this.maxFailedLogins ? now + this.lockoutMs : null;
+    this.failedAttempts.set(ipKey, { count, lockedUntil, lastAttemptAt: now });
   }
 
   clearFailures(ipKey = 'unknown') {
     this.failedAttempts.delete(ipKey);
-    this.failedAttempts.delete('global');
   }
 
   async verifyCredentials(email, password, ipKey = 'unknown') {

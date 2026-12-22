@@ -61,5 +61,6 @@ const reportSchema = new mongoose.Schema(
 );
 
 reportSchema.index({ status: 1, createdAt: -1 });
+reportSchema.index({ reporterId: 1, chatSessionId: 1 });
 
 export const Report = mongoose.models.Report || mongoose.model('Report', reportSchema);

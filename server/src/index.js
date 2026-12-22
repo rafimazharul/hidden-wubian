@@ -35,8 +35,19 @@ async function start() {
   });
 
   const httpServer = http.createServer(app);
-  const { io, chatManager, friendInviteManager, kickBannedUser, getLiveMetrics } =
-    createSocketServer(httpServer);
+  // Protect against Slowloris / stalled connections while keeping Render reverse-proxy keep-alive healthy
+  httpServer.headersTimeout = 15 * 1000;
+  httpServer.requestTimeout = 30 * 1000;
+  httpServer.keepAliveTimeout = 65 * 1000;
+
+  const {
+    io,
+    chatManager,
+    friendInviteManager,
+    kickBannedUser,
+    clearAllTimers,
+    getLiveMetrics,
+  } = createSocketServer(httpServer);
   liveMetricsGetter = getLiveMetrics;
   chatManagerRef = chatManager;
   friendInviteManagerRef = friendInviteManager;
@@ -49,8 +60,12 @@ async function start() {
     );
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`[SERVER] Received ${signal}, shutting down cleanly...`);
+    clearAllTimers();
     io.close();
     httpServer.close(async () => {
       await disconnectDatabase();
@@ -61,6 +76,15 @@ async function start() {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('unhandledRejection', (reason) => {
+    console.error(
+      `[PROCESS] Unhandled rejection: ${reason instanceof Error ? reason.message : 'Unknown rejection'}`
+    );
+  });
+  process.on('uncaughtException', (err) => {
+    console.error(`[PROCESS] Uncaught exception: ${err?.message || 'Unknown error'}`);
+    void shutdown('uncaughtException');
+  });
 }
 
 start().catch((err) => {

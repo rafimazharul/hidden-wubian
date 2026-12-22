@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 
+export const AUDIT_LOG_RETENTION_DAYS = 180;
+
 const adminAuditLogSchema = new mongoose.Schema(
   {
     action: {
@@ -21,12 +23,17 @@ const adminAuditLogSchema = new mongoose.Schema(
     createdAt: {
       type: Date,
       default: Date.now,
-      index: true,
     },
   },
   {
     versionKey: false,
   }
+);
+
+// Automatically expire audit logs after 180 days to protect MongoDB Atlas M0 512 MB storage
+adminAuditLogSchema.index(
+  { createdAt: 1 },
+  { expireAfterSeconds: AUDIT_LOG_RETENTION_DAYS * 24 * 60 * 60 }
 );
 
 export const AdminAuditLog =

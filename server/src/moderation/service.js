@@ -1,5 +1,6 @@
 import { AnonUser, SiteConfig } from '../models/index.js';
 import { getDatabaseState } from '../db/connect.js';
+import { getCachedUserStatus, setCachedUserStatus } from '../services/cacheService.js';
 import { DEFAULT_BLOCKED_WORDS } from './defaultWords.js';
 import { ModerationFilter } from './filter.js';
 
@@ -38,7 +39,7 @@ export async function getActiveRestriction(anonId) {
   if (!getDatabaseState().connected || !anonId) {
     return { restricted: false, restrictedUntil: null, remainingSeconds: 0 };
   }
-  const user = await AnonUser.findOne({ anonId }).select('restrictedUntil').lean();
+  const user = await getCachedUserStatus(anonId);
   if (!user?.restrictedUntil) {
     return { restricted: false, restrictedUntil: null, remainingSeconds: 0 };
   }
@@ -76,6 +77,7 @@ export async function recordModerationViolation(anonId) {
   if (restrictMinutes > 0) {
     restrictedUntil = new Date(Date.now() + restrictMinutes * 60 * 1000);
     await AnonUser.updateOne({ anonId }, { $set: { restrictedUntil } });
+    setCachedUserStatus(anonId, { restrictedUntil });
   }
 
   const warning =
