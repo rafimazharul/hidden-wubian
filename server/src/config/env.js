@@ -44,6 +44,8 @@ export const env = {
   adminPasswordHash: cleanedAdminHash,
   clientOrigin: allowedOrigins[0] || defaultOrigin,
   allowedOrigins,
+  meteredDomain: stripQuotes(process.env.METERED_DOMAIN),
+  meteredApiKey: stripQuotes(process.env.METERED_API_KEY),
 };
 
 export function validateProductionEnv() {

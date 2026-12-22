@@ -62,6 +62,7 @@ export function AdminDashboardPage() {
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [wordsEn, setWordsEn] = useState('');
   const [wordsBn, setWordsBn] = useState('');
   const [wordsBanglish, setWordsBanglish] = useState('');
@@ -117,6 +118,7 @@ export function AdminDashboardPage() {
           setMaintenanceMode(Boolean(ov.data.config?.maintenanceMode));
           setMaintenanceMessage(ov.data.config?.maintenanceMessage || '');
           setAnnouncement(ov.data.config?.announcement || '');
+          setVoiceEnabled(ov.data.config?.voiceEnabled !== false);
           setWordsEn((ov.data.config?.blockedWords?.en || []).join(', '));
           setWordsBn((ov.data.config?.blockedWords?.bn || []).join(', '));
           setWordsBanglish((ov.data.config?.blockedWords?.banglish || []).join(', '));
@@ -264,6 +266,25 @@ export function AdminDashboardPage() {
       await loadAll();
     } else {
       flash('error', res.data?.error || 'Could not update maintenance mode.');
+    }
+  }
+
+  async function handleSaveVoiceConfig(e) {
+    e.preventDefault();
+    const res = await adminFetch('/api/admin/config/voice', {
+      method: 'PUT',
+      body: { voiceEnabled },
+    });
+    if (res.ok) {
+      flash(
+        'ok',
+        voiceEnabled
+          ? 'Push-to-Talk voice enabled site-wide.'
+          : `Push-to-Talk voice disabled (${res.data?.stoppedActive || 0} active stopped).`
+      );
+      await loadAll();
+    } else {
+      flash('error', res.data?.error || 'Could not update voice settings.');
     }
   }
 
@@ -472,6 +493,14 @@ export function AdminDashboardPage() {
                       <span className="rounded-full px-2 py-0.5 text-[11px] font-medium hw-glass">
                         {rep.chatType}
                       </span>
+                      {rep.voiceWasActive && (
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[11px] font-semibold hw-glass"
+                          style={{ color: 'var(--hw-warm)' }}
+                        >
+                          Voice was active (no audio)
+                        </span>
+                      )}
                       <span className="text-xs font-semibold capitalize hw-text-muted">
                         Status: {rep.status}
                       </span>
@@ -777,6 +806,25 @@ export function AdminDashboardPage() {
                 className="hw-btn-primary min-h-11 cursor-pointer rounded-full px-5 py-2.5 text-xs font-bold"
               >
                 Save Announcement
+              </button>
+            </form>
+
+            <form onSubmit={handleSaveVoiceConfig} className="hw-glass rounded-3xl p-5 sm:p-6 space-y-4">
+              <h2 className="text-base font-bold">Push-to-Talk Voice (Walkie-Talkie)</h2>
+              <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={voiceEnabled}
+                  onChange={(e) => setVoiceEnabled(e.target.checked)}
+                  className="h-5 w-5 cursor-pointer"
+                />
+                <span>Allow optional Push-to-Talk voice in chats (turning off stops active voice)</span>
+              </label>
+              <button
+                type="submit"
+                className="hw-btn-primary min-h-11 cursor-pointer rounded-full px-5 py-2.5 text-xs font-bold"
+              >
+                Save Voice Setting
               </button>
             </form>
           </div>

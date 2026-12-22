@@ -57,6 +57,10 @@ const announcementSchema = z.object({
   announcement: z.string().trim().max(300),
 });
 
+const voiceConfigSchema = z.object({
+  voiceEnabled: z.boolean(),
+});
+
 const moderationWordsSchema = z.object({
   en: z.array(z.string().trim().min(1).max(60)).max(500),
   bn: z.array(z.string().trim().min(1).max(60)).max(500),
@@ -193,7 +197,9 @@ export function createAdminRouter({
         AnonUser.countDocuments({ banned: true }),
         Block.countDocuments({}),
         SiteConfig.findById('global')
-          .select('campusQuestion maintenanceMode maintenanceMessage announcement blockedWords -_id')
+          .select(
+            'campusQuestion maintenanceMode maintenanceMessage announcement voiceEnabled blockedWords -_id'
+          )
           .lean(),
       ]);
 
@@ -211,6 +217,7 @@ export function createAdminRouter({
           maintenanceMode: Boolean(siteConfig?.maintenanceMode),
           maintenanceMessage: siteConfig?.maintenanceMessage || '',
           announcement: siteConfig?.announcement || '',
+          voiceEnabled: siteConfig?.voiceEnabled !== false,
           blockedWords: siteConfig?.blockedWords || { en: [], bn: [], banglish: [] },
         },
       });
@@ -303,6 +310,7 @@ export function createAdminRouter({
           chatType: r.chatType,
           reason: r.reason,
           note: r.note,
+          voiceWasActive: Boolean(r.voiceWasActive),
           status: r.status,
           resolutionNote: r.resolutionNote || '',
           resolvedAt: r.resolvedAt,
@@ -609,6 +617,40 @@ export function createAdminRouter({
       );
 
       return res.json({ ok: true, announcement: parsed.data.announcement });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Enable or disable optional push-to-talk voice chat site-wide
+  router.put('/config/voice', async (req, res, next) => {
+    try {
+      const parsed = voiceConfigSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid voice setting.' });
+      }
+
+      await SiteConfig.updateOne(
+        { _id: 'global' },
+        { $set: { voiceEnabled: parsed.data.voiceEnabled } }
+      );
+      invalidateSiteConfigCache();
+
+      let stoppedActive = 0;
+      if (!parsed.data.voiceEnabled) {
+        const chatManager = typeof getChatManager === 'function' ? getChatManager() : null;
+        if (chatManager) {
+          stoppedActive = chatManager.disableVoiceAcrossAllChats();
+        }
+      }
+
+      await writeAudit(
+        'UPDATE_VOICE_CONFIG',
+        'global',
+        `Push-to-talk voice ${parsed.data.voiceEnabled ? 'ENABLED' : `DISABLED (stopped ${stoppedActive} active)`}`
+      );
+
+      return res.json({ ok: true, voiceEnabled: parsed.data.voiceEnabled, stoppedActive });
     } catch (err) {
       return next(err);
     }

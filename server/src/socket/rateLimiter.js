@@ -49,4 +49,10 @@ export const DEFAULT_SOCKET_EVENT_LIMITS = {
   'friend:request_respond': { max: 10, windowMs: 30 * 1000 },
   'friend:invite': { max: 10, windowMs: 30 * 1000 },
   'friend:invite_respond': { max: 10, windowMs: 30 * 1000 },
+  'voice:request': { max: 6, windowMs: 30 * 1000 },
+  'voice:respond': { max: 6, windowMs: 30 * 1000 },
+  'voice:floor_request': { max: 20, windowMs: 10 * 1000 },
+  'voice:floor_release': { max: 20, windowMs: 10 * 1000 },
+  'voice:signal': { max: 80, windowMs: 10 * 1000 },
+  'voice:stop': { max: 10, windowMs: 10 * 1000 },
 };

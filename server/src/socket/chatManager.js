@@ -4,6 +4,7 @@ import { findSharedInterests, sanitizeInterests } from '../utils/interests.js';
 
 export const RECONNECT_GRACE_MS = 30 * 1000;
 export const INTEREST_FALLBACK_MS = 15 * 1000;
+export const MAX_VOICE_TURN_MS = 60 * 1000;
 export const MAX_RECENT_MESSAGES = 20;
 export const MAX_SESSION_MESSAGE_LOOKUP = 150;
 export const MIN_MESSAGES_FOR_FRIEND = 5;
@@ -49,6 +50,7 @@ export class ChatManager {
     moderateText = () => ({ blocked: false }),
     reconnectGraceMs = RECONNECT_GRACE_MS,
     interestFallbackMs = INTEREST_FALLBACK_MS,
+    maxVoiceTurnMs = MAX_VOICE_TURN_MS,
   } = {}) {
     this.areBlocked = areBlocked;
     this.onChatStarted = onChatStarted;
@@ -56,6 +58,7 @@ export class ChatManager {
     this.moderateText = moderateText;
     this.reconnectGraceMs = reconnectGraceMs;
     this.interestFallbackMs = interestFallbackMs;
+    this.maxVoiceTurnMs = maxVoiceTurnMs;
 
     // anonId -> Set<socket>
     this.userSockets = new Map();
@@ -197,7 +200,11 @@ export class ChatManager {
       return { fullyDisconnected: true };
     }
 
-    // Start 30-second reconnect grace period
+    // Start 30-second reconnect grace period (stop voice immediately so mic/audio never hangs)
+    if (session.voice && session.voice.status !== 'off') {
+      this.stopVoiceOnSession(session, 'partner_disconnected');
+    }
+
     const partnerId = this.getPartnerId(session, anonId);
     this.emitToUser(partnerId, 'chat:partner_reconnecting', {
       chatId,
@@ -264,6 +271,7 @@ export class ChatManager {
           partnerId: this.getPartnerId(session, anonId),
           chatType: session.type,
           messages: [...session.recentMessages],
+          voiceWasActive: Boolean(session.voice?.wasActiveDuringChat),
           isActive: true,
         };
       }
@@ -277,6 +285,7 @@ export class ChatManager {
         partnerId: snap.partnerId,
         chatType: snap.type,
         messages: [...snap.recentMessages],
+        voiceWasActive: Boolean(snap.voiceWasActive),
         isActive: false,
       };
     }
@@ -485,6 +494,16 @@ export class ChatManager {
       lastSeenMessageId: {
         [userA]: null,
         [userB]: null,
+      },
+      // Optional push-to-talk voice state — always starts OFF (fresh consent required per chat)
+      voice: {
+        status: 'off', // 'off' | 'requested' | 'active'
+        requestedBy: null,
+        wasActiveDuringChat: false,
+        initiatorId: null,
+        floorHolder: null,
+        floorGrantedAt: null,
+        floorTimer: null,
       },
       startedAt: new Date().toISOString(),
       disconnectedTimers: new Map(),
@@ -793,6 +812,230 @@ export class ChatManager {
     return { ok: true, lastSeenMessageId: targetMsg.id };
   }
 
+  // =========================================================================
+  // Optional Push-to-Talk (Walkie-Talkie) Voice — Server is the Referee
+  // =========================================================================
+
+  clearVoiceFloorTimer(session) {
+    if (session?.voice?.floorTimer) {
+      clearTimeout(session.voice.floorTimer);
+      session.voice.floorTimer = null;
+    }
+  }
+
+  requestVoice(anonId) {
+    const session = this.getActiveSession(anonId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'You are not in an active chat.' };
+    }
+    if (session.voice.status === 'active') {
+      return { ok: false, error: 'Voice is already active in this chat.' };
+    }
+    if (session.voice.status === 'requested') {
+      if (session.voice.requestedBy === anonId) {
+        return { ok: false, error: 'Voice request already sent. Waiting for partner.' };
+      }
+      return { ok: false, error: 'Your partner already requested voice. Accept or decline it.' };
+    }
+
+    session.voice.status = 'requested';
+    session.voice.requestedBy = anonId;
+
+    const partnerId = this.getPartnerId(session, anonId);
+    this.emitToUser(anonId, 'voice:request_sent', { chatId: session.id });
+    this.emitToUser(partnerId, 'voice:requested', { chatId: session.id });
+    return { ok: true, status: 'requested' };
+  }
+
+  respondVoiceRequest(anonId, accept, iceServers = []) {
+    const session = this.getActiveSession(anonId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'You are not in an active chat.' };
+    }
+    if (session.voice.status !== 'requested') {
+      return { ok: false, error: 'No pending voice request found.' };
+    }
+    if (session.voice.requestedBy === anonId) {
+      return { ok: false, error: 'Waiting for your partner to respond to your voice request.' };
+    }
+
+    const requesterId = session.voice.requestedBy;
+
+    if (!accept) {
+      session.voice.status = 'off';
+      session.voice.requestedBy = null;
+      this.emitToUser(requesterId, 'voice:declined', { chatId: session.id });
+      this.emitToUser(anonId, 'voice:declined', { chatId: session.id });
+      return { ok: true, accepted: false };
+    }
+
+    session.voice.status = 'active';
+    session.voice.wasActiveDuringChat = true;
+    session.voice.initiatorId = requesterId;
+    session.voice.floorHolder = null;
+    session.voice.floorGrantedAt = null;
+    this.clearVoiceFloorTimer(session);
+
+    const maxTurnSeconds = Math.round(this.maxVoiceTurnMs / 1000);
+    // Requester initiates WebRTC offer; responder creates answer
+    this.emitToUser(requesterId, 'voice:started', {
+      chatId: session.id,
+      role: 'offerer',
+      iceServers,
+      maxTurnSeconds,
+    });
+    this.emitToUser(anonId, 'voice:started', {
+      chatId: session.id,
+      role: 'answerer',
+      iceServers,
+      maxTurnSeconds,
+    });
+
+    return { ok: true, accepted: true, status: 'active' };
+  }
+
+  requestVoiceFloor(anonId) {
+    const session = this.getActiveSession(anonId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'You are not in an active chat.' };
+    }
+    if (session.voice.status !== 'active') {
+      return { ok: false, error: 'Voice is not active in this chat.' };
+    }
+
+    const partnerId = this.getPartnerId(session, anonId);
+
+    // Strictly ONE speaker at a time: if partner holds the floor, reject immediately as busy
+    if (session.voice.floorHolder && session.voice.floorHolder !== anonId) {
+      return { ok: false, busy: true, error: 'Partner is currently talking.' };
+    }
+
+    if (session.voice.floorHolder === anonId) {
+      const expiresAt = (session.voice.floorGrantedAt || Date.now()) + this.maxVoiceTurnMs;
+      return {
+        ok: true,
+        granted: true,
+        expiresAt: new Date(expiresAt).toISOString(),
+        maxTurnSeconds: Math.round(this.maxVoiceTurnMs / 1000),
+      };
+    }
+
+    const now = Date.now();
+    const expiresAtMs = now + this.maxVoiceTurnMs;
+    session.voice.floorHolder = anonId;
+    session.voice.floorGrantedAt = now;
+    this.clearVoiceFloorTimer(session);
+
+    session.voice.floorTimer = setTimeout(() => {
+      if (session.voice.floorHolder === anonId) {
+        this.releaseVoiceFloorInternal(session, 'time_limit');
+      }
+    }, this.maxVoiceTurnMs);
+    session.voice.floorTimer.unref?.();
+
+    const expiresAtIso = new Date(expiresAtMs).toISOString();
+    const maxTurnSeconds = Math.round(this.maxVoiceTurnMs / 1000);
+
+    this.emitToUser(anonId, 'voice:floor_changed', {
+      chatId: session.id,
+      holder: 'me',
+      expiresAt: expiresAtIso,
+      maxTurnSeconds,
+    });
+    this.emitToUser(partnerId, 'voice:floor_changed', {
+      chatId: session.id,
+      holder: 'partner',
+      expiresAt: expiresAtIso,
+      maxTurnSeconds,
+    });
+
+    return { ok: true, granted: true, expiresAt: expiresAtIso, maxTurnSeconds };
+  }
+
+  releaseVoiceFloor(anonId, reason = 'released') {
+    const session = this.getActiveSession(anonId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'You are not in an active chat.' };
+    }
+    if (session.voice.floorHolder !== anonId) {
+      return { ok: true, released: false };
+    }
+    this.releaseVoiceFloorInternal(session, reason);
+    return { ok: true, released: true };
+  }
+
+  releaseVoiceFloorInternal(session, reason = 'released') {
+    if (!session?.voice) return;
+    this.clearVoiceFloorTimer(session);
+    session.voice.floorHolder = null;
+    session.voice.floorGrantedAt = null;
+
+    const [userA, userB] = session.participants;
+    const payload = { chatId: session.id, holder: 'none', reason };
+    this.emitToUser(userA, 'voice:floor_changed', payload);
+    this.emitToUser(userB, 'voice:floor_changed', payload);
+  }
+
+  relayVoiceSignal(anonId, payload) {
+    const session = this.getActiveSession(anonId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'You are not in an active chat.' };
+    }
+    if (session.voice.status !== 'active') {
+      return { ok: false, error: 'Voice is not active.' };
+    }
+    const type = typeof payload === 'object' && payload !== null ? payload.type : '';
+    if (!['offer', 'answer', 'ice'].includes(type)) {
+      return { ok: false, error: 'Invalid voice signal type.' };
+    }
+    if (!payload.data || typeof payload.data !== 'object') {
+      return { ok: false, error: 'Invalid voice signal payload.' };
+    }
+
+    const partnerId = this.getPartnerId(session, anonId);
+    this.emitToUser(partnerId, 'voice:signal', {
+      chatId: session.id,
+      type,
+      data: payload.data,
+    });
+    return { ok: true };
+  }
+
+  stopVoiceOnSession(session, reason = 'stopped') {
+    if (!session?.voice || session.voice.status === 'off') return false;
+    this.clearVoiceFloorTimer(session);
+    session.voice.status = 'off';
+    session.voice.requestedBy = null;
+    session.voice.initiatorId = null;
+    session.voice.floorHolder = null;
+    session.voice.floorGrantedAt = null;
+
+    const [userA, userB] = session.participants;
+    const payload = { chatId: session.id, reason };
+    this.emitToUser(userA, 'voice:stopped', payload);
+    this.emitToUser(userB, 'voice:stopped', payload);
+    return true;
+  }
+
+  stopVoiceForUser(anonId, reason = 'stopped') {
+    const session = this.getActiveSession(anonId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, stopped: false };
+    }
+    const stopped = this.stopVoiceOnSession(session, reason);
+    return { ok: true, stopped };
+  }
+
+  disableVoiceAcrossAllChats() {
+    let stoppedCount = 0;
+    for (const session of this.activeChats.values()) {
+      if (this.stopVoiceOnSession(session, 'admin_disabled')) {
+        stoppedCount += 1;
+      }
+    }
+    return stoppedCount;
+  }
+
   endChat(anonId, reason = 'ended') {
     const chatId = this.userActiveChat.get(anonId);
     if (!chatId) return null;
@@ -801,6 +1044,11 @@ export class ChatManager {
     if (!session) {
       this.userActiveChat.delete(anonId);
       return null;
+    }
+
+    // Always stop push-to-talk voice immediately when a chat ends for any reason (End, Next, Block, Timeout)
+    if (session.voice && session.voice.status !== 'off') {
+      this.stopVoiceOnSession(session, reason);
     }
 
     for (const timer of session.disconnectedTimers.values()) {
@@ -817,6 +1065,7 @@ export class ChatManager {
       chatId: session.id,
       type: session.type,
       recentMessages: [...session.recentMessages],
+      voiceWasActive: Boolean(session.voice?.wasActiveDuringChat),
       endedAt: now,
     };
     this.setBoundedMapEntry(
@@ -924,6 +1173,7 @@ export class ChatManager {
       this.clearQueueEntryTimer(entry);
     }
     for (const session of this.activeChats.values()) {
+      this.clearVoiceFloorTimer(session);
       for (const timer of session.disconnectedTimers.values()) {
         clearTimeout(timer);
       }

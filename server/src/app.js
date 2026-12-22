@@ -182,6 +182,7 @@ export function createApp({
         maintenanceMode: Boolean(config?.maintenanceMode),
         maintenanceMessage: config?.maintenanceMessage || '',
         announcement: config?.announcement || '',
+        voiceEnabled: config?.voiceEnabled !== false,
       });
     } catch (err) {
       return next(err);

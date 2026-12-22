@@ -32,12 +32,19 @@ export function PrivacyPage() {
       </section>
 
       <section className="space-y-2 text-sm leading-relaxed">
-        <h2 className="text-base font-bold">3. Chat Messages & Reports</h2>
+        <h2 className="text-base font-bold">3. Chat Messages, Push-to-Talk Voice & Reports</h2>
         <p>
           Random chats and friend chats are kept in temporary server memory only — chat history is
-          not stored in our database. Only if a chat is reported are the last 20 messages saved for
-          admin safety review, and that evidence is automatically deleted after 30 days. Admins
+          not stored in our database. Only if a chat is reported are the last 20 text messages saved
+          for admin safety review, and that evidence is automatically deleted after 30 days. Admins
           cannot read unreported chats.
+        </p>
+        <p>
+          <strong>Optional Push-to-Talk Voice:</strong> Walkie-talkie voice starts only after both
+          participants agree in that specific chat and runs peer-to-peer using WebRTC.{' '}
+          <strong>We never record, save, or store any audio.</strong> If a user reports a chat where
+          voice was used, voice stops immediately and only the last 20 text messages plus a plain
+          note that voice was active are stored (never audio).
         </p>
       </section>
 

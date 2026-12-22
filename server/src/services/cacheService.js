@@ -42,7 +42,7 @@ export async function getCachedSiteConfig() {
   }
 
   const doc = await SiteConfig.findById('global')
-    .select('campusQuestion maintenanceMode maintenanceMessage announcement')
+    .select('campusQuestion maintenanceMode maintenanceMessage announcement voiceEnabled')
     .lean();
 
   if (doc) {

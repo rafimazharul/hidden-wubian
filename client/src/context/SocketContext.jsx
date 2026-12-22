@@ -26,6 +26,7 @@ export function SocketProvider({ children }) {
   const { session } = useSession();
 
   const socketRef = useRef(null);
+  const [socketInstance, setSocketInstance] = useState(null);
   const [socketConnected, setSocketConnected] = useState(false);
   const [hasConnectedOnce, setHasConnectedOnce] = useState(false);
   const [serverWaking, setServerWaking] = useState(false);
@@ -95,6 +96,7 @@ export function SocketProvider({ children }) {
       },
     });
     socketRef.current = socket;
+    setSocketInstance(socket);
 
     socket.on('connect', () => {
       setSocketConnected(true);
@@ -348,6 +350,7 @@ export function SocketProvider({ children }) {
     return () => {
       socket.disconnect();
       socketRef.current = null;
+      setSocketInstance(null);
     };
   }, [session.loading, session.gateVerified, session.banned, session.maintenanceMode, refreshFriends]);
 
@@ -371,6 +374,7 @@ export function SocketProvider({ children }) {
   }, []);
 
   const value = {
+    socket: socketInstance,
     socketConnected,
     hasConnectedOnce,
     serverWaking,

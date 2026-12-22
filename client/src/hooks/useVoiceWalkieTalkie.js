@@ -1,0 +1,681 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+const CONNECTION_WATCHDOG_MS = 15 * 1000;
+const DISCONNECT_GRACE_MS = 5 * 1000;
+
+/**
+ * Push-to-Talk (Walkie-Talkie) WebRTC P2P Voice hook.
+ *
+ * Security & privacy guarantees:
+ * - Fresh consent required in every chat (always starts 'off').
+ * - Server is the single floor referee (strictly 1 speaker at a time, max 60s per turn).
+ * - Microphone audio track is enabled ONLY while this user holds the server floor.
+ * - Remote audio plays ONLY while partner holds the server floor AND incoming audio is not muted.
+ * - Zero audio recording or storage.
+ * - Handles mic denied, no mic, background/blur, iOS Safari audio unlock, and strict NAT fallback.
+ */
+export function useVoiceWalkieTalkie({
+  socket,
+  emitWithAck,
+  phase,
+  chatId,
+  socketConnected,
+  voiceEnabled,
+}) {
+  // 'off' | 'requesting' | 'incoming' | 'connecting' | 'active'
+  const [voiceState, setVoiceState] = useState('off');
+  // 'none' | 'me' | 'partner'
+  const [floorHolder, setFloorHolder] = useState('none');
+  const [remainingSeconds, setRemainingSeconds] = useState(60);
+  const [incomingMuted, setIncomingMuted] = useState(false);
+  const [needsAudioUnlock, setNeedsAudioUnlock] = useState(false);
+  // 'unknown' | 'ready' | 'denied' | 'missing' | 'unsupported'
+  const [micStatus, setMicStatus] = useState('unknown');
+  const [voiceNotice, setVoiceNotice] = useState('');
+
+  const remoteAudioRef = useRef(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
+  const pendingIceRef = useRef([]);
+  const watchdogRef = useRef(null);
+  const disconnectGraceRef = useRef(null);
+  const countdownTimerRef = useRef(null);
+  const noticeTimerRef = useRef(null);
+  const floorExpiresAtRef = useRef(0);
+  const voiceStateRef = useRef('off');
+  const floorHolderRef = useRef('none');
+  const incomingMutedRef = useRef(false);
+  const holdingButtonRef = useRef(false);
+
+  voiceStateRef.current = voiceState;
+  floorHolderRef.current = floorHolder;
+  incomingMutedRef.current = incomingMuted;
+
+  const showNotice = useCallback((msg, durationMs = 5000) => {
+    setVoiceNotice(msg);
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    if (msg && durationMs > 0) {
+      noticeTimerRef.current = setTimeout(() => {
+        setVoiceNotice('');
+        noticeTimerRef.current = null;
+      }, durationMs);
+    }
+  }, []);
+
+  // Strictly sync local mic track & remote speaker state with server floor + mute flag
+  const syncAudioGating = useCallback(() => {
+    const canTransmit = voiceStateRef.current === 'active' && floorHolderRef.current === 'me';
+    const localStream = localStreamRef.current;
+    if (localStream) {
+      for (const track of localStream.getAudioTracks()) {
+        track.enabled = canTransmit;
+      }
+    }
+
+    const canListen =
+      voiceStateRef.current === 'active' &&
+      floorHolderRef.current === 'partner' &&
+      !incomingMutedRef.current;
+
+    const remoteStream = remoteStreamRef.current;
+    if (remoteStream) {
+      for (const track of remoteStream.getAudioTracks()) {
+        track.enabled = canListen;
+      }
+    }
+
+    const audioEl = remoteAudioRef.current;
+    if (audioEl) {
+      audioEl.muted = !canListen;
+      if (canListen && audioEl.srcObject && audioEl.paused) {
+        const playPromise = audioEl.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            if (err?.name === 'NotAllowedError') {
+              setNeedsAudioUnlock(true);
+            }
+          });
+        }
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    syncAudioGating();
+  }, [voiceState, floorHolder, incomingMuted, syncAudioGating]);
+
+  // Unlock iPhone Safari / mobile HTMLAudioElement inside a direct user gesture
+  const unlockAudio = useCallback(() => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl) return;
+    try {
+      const prevMuted = audioEl.muted;
+      if (!audioEl.srcObject) {
+        audioEl.muted = true;
+      }
+      const p = audioEl.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          setNeedsAudioUnlock(false);
+          if (!audioEl.srcObject) {
+            audioEl.pause();
+          }
+          audioEl.muted = prevMuted;
+          syncAudioGating();
+        }).catch(() => {
+          // Will prompt user tap when remote audio actually arrives if still blocked
+        });
+      }
+    } catch {
+      // Ignore unlock errors on unsupported browsers
+    }
+  }, [syncAudioGating]);
+
+  const clearTimers = useCallback(() => {
+    if (watchdogRef.current) {
+      clearTimeout(watchdogRef.current);
+      watchdogRef.current = null;
+    }
+    if (disconnectGraceRef.current) {
+      clearTimeout(disconnectGraceRef.current);
+      disconnectGraceRef.current = null;
+    }
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
+    }
+  }, []);
+
+  const teardownPeer = useCallback(() => {
+    clearTimers();
+    holdingButtonRef.current = false;
+    pendingIceRef.current = [];
+    floorExpiresAtRef.current = 0;
+
+    if (pcRef.current) {
+      try {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.oniceconnectionstatechange = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+      pcRef.current = null;
+    }
+
+    if (localStreamRef.current) {
+      for (const track of localStreamRef.current.getTracks()) {
+        try {
+          track.enabled = false;
+          track.stop();
+        } catch {
+          // Ignore track stop errors
+        }
+      }
+      localStreamRef.current = null;
+    }
+
+    remoteStreamRef.current = null;
+    if (remoteAudioRef.current) {
+      try {
+        remoteAudioRef.current.pause();
+        remoteAudioRef.current.srcObject = null;
+        remoteAudioRef.current.muted = true;
+      } catch {
+        // Ignore audio reset errors
+      }
+    }
+
+    setFloorHolder('none');
+    setRemainingSeconds(60);
+    setNeedsAudioUnlock(false);
+  }, [clearTimers]);
+
+  const stopVoice = useCallback(
+    async (reason = 'stopped') => {
+      const wasActive = voiceStateRef.current !== 'off';
+      teardownPeer();
+      setVoiceState('off');
+      if (wasActive && socketConnected) {
+        await emitWithAck('voice:stop', { reason });
+      }
+    },
+    [teardownPeer, socketConnected, emitWithAck]
+  );
+
+  // Immediately silence mic & release server floor
+  const releaseFloor = useCallback(
+    (reason = 'released') => {
+      holdingButtonRef.current = false;
+      const localStream = localStreamRef.current;
+      if (localStream) {
+        for (const track of localStream.getAudioTracks()) {
+          track.enabled = false;
+        }
+      }
+      if (floorHolderRef.current === 'me') {
+        void emitWithAck('voice:floor_release', { reason });
+      }
+    },
+    [emitWithAck]
+  );
+
+  const startTalking = useCallback(async () => {
+    unlockAudio();
+    if (voiceStateRef.current !== 'active') return;
+    if (floorHolderRef.current === 'partner') {
+      showNotice('Busy — your partner is talking right now.', 2500);
+      return;
+    }
+    if (micStatus === 'denied') {
+      showNotice('Microphone permission was denied. Enable mic in browser settings to talk.', 4000);
+      return;
+    }
+    if (micStatus === 'missing') {
+      showNotice('No microphone detected on this device (listen-only).', 4000);
+      return;
+    }
+    if (micStatus === 'unsupported' || !localStreamRef.current) {
+      showNotice('Microphone is unavailable on this browser.', 4000);
+      return;
+    }
+
+    holdingButtonRef.current = true;
+    const res = await emitWithAck('voice:floor_request', {});
+    if (!res?.ok) {
+      holdingButtonRef.current = false;
+      if (res?.busy) {
+        showNotice('Busy — your partner is talking right now.', 2500);
+      } else if (res?.error) {
+        showNotice(res.error, 3500);
+      }
+      return;
+    }
+
+    // If user already released the button while waiting for server ack, immediately release floor!
+    if (!holdingButtonRef.current) {
+      void emitWithAck('voice:floor_release', { reason: 'released' });
+      return;
+    }
+
+    // Floor granted! Enable mic track immediately
+    floorHolderRef.current = 'me';
+    setFloorHolder('me');
+    syncAudioGating();
+  }, [unlockAudio, micStatus, emitWithAck, showNotice, syncAudioGating]);
+
+  const requestVoice = useCallback(async () => {
+    unlockAudio();
+    if (!voiceEnabled) {
+      showNotice('Voice chat is currently disabled by the admin.', 4000);
+      return;
+    }
+    if (typeof window === 'undefined' || !window.RTCPeerConnection) {
+      showNotice('Voice chat is not supported in this browser.', 4000);
+      return;
+    }
+    if (!window.isSecureContext) {
+      showNotice('Voice requires a secure HTTPS connection.', 4000);
+      return;
+    }
+    setVoiceNotice('');
+    const res = await emitWithAck('voice:request', {});
+    if (!res?.ok) {
+      showNotice(res?.error || 'Could not send voice request.', 4000);
+      return;
+    }
+    setVoiceState('requesting');
+  }, [unlockAudio, voiceEnabled, emitWithAck, showNotice]);
+
+  const respondVoice = useCallback(
+    async (accept) => {
+      if (accept) {
+        unlockAudio();
+        if (typeof window === 'undefined' || !window.RTCPeerConnection) {
+          showNotice('Voice chat is not supported in this browser.', 4000);
+          await emitWithAck('voice:respond', { accept: false });
+          setVoiceState('off');
+          return;
+        }
+        if (!window.isSecureContext) {
+          showNotice('Voice requires a secure HTTPS connection.', 4000);
+          await emitWithAck('voice:respond', { accept: false });
+          setVoiceState('off');
+          return;
+        }
+      }
+      const res = await emitWithAck('voice:respond', { accept: Boolean(accept) });
+      if (!res?.ok) {
+        showNotice(res?.error || 'Could not respond to voice request.', 4000);
+        setVoiceState('off');
+        return;
+      }
+      if (!accept) {
+        setVoiceState('off');
+      }
+    },
+    [unlockAudio, emitWithAck, showNotice]
+  );
+
+  // Set up WebRTC PeerConnection once both users consent (server emits voice:started)
+  const initializePeerConnection = useCallback(
+    async ({ role, iceServers }) => {
+      teardownPeer();
+      setVoiceState('connecting');
+      setVoiceNotice('');
+
+      if (typeof window === 'undefined' || !window.RTCPeerConnection) {
+        showNotice('Voice unavailable in this browser. Text chat still works.', 5000);
+        void stopVoice('unsupported');
+        return;
+      }
+
+      const pc = new window.RTCPeerConnection({
+        iceServers: Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : [],
+      });
+      pcRef.current = pc;
+
+      // Acquire microphone with tracks DISABLED until server grants the floor
+      let stream = null;
+      if (navigator.mediaDevices?.getUserMedia && window.isSecureContext) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+            video: false,
+          });
+          for (const track of stream.getAudioTracks()) {
+            track.enabled = false; // NEVER transmit audio until server grants floor
+          }
+          localStreamRef.current = stream;
+          setMicStatus('ready');
+          for (const track of stream.getAudioTracks()) {
+            pc.addTrack(track, stream);
+          }
+        } catch (err) {
+          const name = err?.name || '';
+          if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+            setMicStatus('denied');
+            showNotice('Microphone permission denied — listen-only mode.', 5000);
+          } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+            setMicStatus('missing');
+            showNotice('No microphone detected — listen-only mode.', 5000);
+          } else {
+            setMicStatus('unsupported');
+            showNotice('Could not access microphone — listen-only mode.', 5000);
+          }
+          try {
+            pc.addTransceiver('audio', { direction: 'recvonly' });
+          } catch {
+            // Older Safari fallback handled via offerToReceiveAudio
+          }
+        }
+      } else {
+        setMicStatus('unsupported');
+        showNotice('Voice microphone requires HTTPS — listen-only mode.', 5000);
+        try {
+          pc.addTransceiver('audio', { direction: 'recvonly' });
+        } catch {
+          // Ignore
+        }
+      }
+
+      // If voice was stopped while waiting for getUserMedia permission prompt, abort cleanly
+      if (pcRef.current !== pc) {
+        if (stream) {
+          for (const t of stream.getTracks()) t.stop();
+        }
+        return;
+      }
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          void emitWithAck('voice:signal', {
+            type: 'ice',
+            data: event.candidate.toJSON ? event.candidate.toJSON() : event.candidate,
+          });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const incoming = event.streams?.[0] || new MediaStream([event.track]);
+        remoteStreamRef.current = incoming;
+        for (const track of incoming.getAudioTracks()) {
+          track.enabled =
+            voiceStateRef.current === 'active' &&
+            floorHolderRef.current === 'partner' &&
+            !incomingMutedRef.current;
+        }
+        const audioEl = remoteAudioRef.current;
+        if (audioEl) {
+          audioEl.srcObject = incoming;
+          audioEl.muted = true;
+          syncAudioGating();
+        }
+      };
+
+      const failNetwork = () => {
+        if (pcRef.current !== pc) return;
+        teardownPeer();
+        setVoiceState('off');
+        showNotice('Voice unavailable on this network. Text chat is still working.', 6500);
+        void emitWithAck('voice:stop', { reason: 'network_failed' });
+      };
+
+      const handleConnected = () => {
+        if (pcRef.current !== pc) return;
+        if (watchdogRef.current) {
+          clearTimeout(watchdogRef.current);
+          watchdogRef.current = null;
+        }
+        if (disconnectGraceRef.current) {
+          clearTimeout(disconnectGraceRef.current);
+          disconnectGraceRef.current = null;
+        }
+        setVoiceState('active');
+        syncAudioGating();
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        const state = pc.iceConnectionState;
+        if (state === 'connected' || state === 'completed') {
+          handleConnected();
+        } else if (state === 'failed') {
+          failNetwork();
+        } else if (state === 'disconnected') {
+          if (disconnectGraceRef.current) clearTimeout(disconnectGraceRef.current);
+          disconnectGraceRef.current = setTimeout(() => {
+            if (pcRef.current === pc && pc.iceConnectionState === 'disconnected') {
+              failNetwork();
+            }
+          }, DISCONNECT_GRACE_MS);
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          handleConnected();
+        } else if (pc.connectionState === 'failed') {
+          failNetwork();
+        }
+      };
+
+      // 15s watchdog in case strict firewall silently drops UDP/ICE
+      watchdogRef.current = setTimeout(() => {
+        if (pcRef.current === pc && voiceStateRef.current !== 'active') {
+          failNetwork();
+        }
+      }, CONNECTION_WATCHDOG_MS);
+
+      // Offerer creates SDP offer
+      if (role === 'offerer') {
+        try {
+          const offer = await pc.createOffer({ offerToReceiveAudio: true });
+          await pc.setLocalDescription(offer);
+          await emitWithAck('voice:signal', {
+            type: 'offer',
+            data: { type: offer.type, sdp: offer.sdp },
+          });
+        } catch {
+          failNetwork();
+        }
+      }
+    },
+    [teardownPeer, emitWithAck, showNotice, stopVoice, syncAudioGating]
+  );
+
+  // Listen to server voice events
+  useEffect(() => {
+    if (!socket) return undefined;
+
+    const onRequested = () => {
+      setVoiceNotice('');
+      setVoiceState('incoming');
+    };
+
+    const onRequestSent = () => {
+      setVoiceState('requesting');
+    };
+
+    const onDeclined = () => {
+      teardownPeer();
+      setVoiceState('off');
+      showNotice('Voice request was declined.', 3500);
+    };
+
+    const onStarted = (payload) => {
+      void initializePeerConnection(payload || {});
+    };
+
+    const onFloorChanged = ({ holder, expiresAt, maxTurnSeconds, reason }) => {
+      const nextHolder = holder === 'me' || holder === 'partner' ? holder : 'none';
+      floorHolderRef.current = nextHolder;
+      setFloorHolder(nextHolder);
+
+      if (countdownTimerRef.current) {
+        clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+
+      if (nextHolder !== 'none' && expiresAt) {
+        const expMs = new Date(expiresAt).getTime();
+        floorExpiresAtRef.current = expMs;
+        const updateCountdown = () => {
+          const left = Math.max(0, Math.ceil((floorExpiresAtRef.current - Date.now()) / 1000));
+          setRemainingSeconds(left);
+        };
+        updateCountdown();
+        countdownTimerRef.current = setInterval(updateCountdown, 500);
+      } else {
+        floorExpiresAtRef.current = 0;
+        setRemainingSeconds(maxTurnSeconds || 60);
+        if (reason === 'time_limit') {
+          showNotice('60-second turn limit reached — floor released.', 3500);
+        }
+      }
+
+      syncAudioGating();
+    };
+
+    const onSignal = async ({ type, data }) => {
+      const pc = pcRef.current;
+      if (!pc || !data) return;
+      try {
+        if (type === 'offer') {
+          await pc.setRemoteDescription(new window.RTCSessionDescription(data));
+          for (const cand of pendingIceRef.current) {
+            await pc.addIceCandidate(new window.RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await emitWithAck('voice:signal', {
+            type: 'answer',
+            data: { type: answer.type, sdp: answer.sdp },
+          });
+        } else if (type === 'answer') {
+          await pc.setRemoteDescription(new window.RTCSessionDescription(data));
+          for (const cand of pendingIceRef.current) {
+            await pc.addIceCandidate(new window.RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+        } else if (type === 'ice') {
+          if (pc.remoteDescription && pc.remoteDescription.type) {
+            await pc.addIceCandidate(new window.RTCIceCandidate(data)).catch(() => {});
+          } else {
+            pendingIceRef.current.push(data);
+          }
+        }
+      } catch {
+        // Ignore stale signaling packets during teardown
+      }
+    };
+
+    const onStopped = ({ reason } = {}) => {
+      teardownPeer();
+      setVoiceState('off');
+      if (reason === 'admin_disabled') {
+        showNotice('Voice chat was disabled by the admin.', 5000);
+      } else if (reason === 'network_failed') {
+        showNotice('Voice unavailable on this network. Text chat is still working.', 6500);
+      } else if (reason === 'partner_disconnected') {
+        showNotice('Voice paused because connection dropped. You can request voice again.', 4500);
+      } else if (reason === 'reported' || reason === 'blocked') {
+        setVoiceNotice('');
+      } else if (reason === 'stopped') {
+        showNotice('Voice turned off.', 3000);
+      }
+    };
+
+    socket.on('voice:requested', onRequested);
+    socket.on('voice:request_sent', onRequestSent);
+    socket.on('voice:declined', onDeclined);
+    socket.on('voice:started', onStarted);
+    socket.on('voice:floor_changed', onFloorChanged);
+    socket.on('voice:signal', onSignal);
+    socket.on('voice:stopped', onStopped);
+
+    return () => {
+      socket.off('voice:requested', onRequested);
+      socket.off('voice:request_sent', onRequestSent);
+      socket.off('voice:declined', onDeclined);
+      socket.off('voice:started', onStarted);
+      socket.off('voice:floor_changed', onFloorChanged);
+      socket.off('voice:signal', onSignal);
+      socket.off('voice:stopped', onStopped);
+    };
+  }, [socket, teardownPeer, initializePeerConnection, emitWithAck, showNotice, syncAudioGating]);
+
+  // Reset voice completely whenever chat ends or switches to a new chat (fresh consent required!)
+  useEffect(() => {
+    if (phase !== 'chatting') {
+      teardownPeer();
+      setVoiceState('off');
+      setVoiceNotice('');
+    } else {
+      teardownPeer();
+      setVoiceState('off');
+      setVoiceNotice('');
+      setIncomingMuted(false);
+    }
+  }, [phase, chatId, teardownPeer]);
+
+  // If socket disconnects while voice is on, release mic immediately
+  useEffect(() => {
+    if (!socketConnected && voiceStateRef.current !== 'off') {
+      teardownPeer();
+      setVoiceState('off');
+    }
+  }, [socketConnected, teardownPeer]);
+
+  // Release floor immediately if app goes into background or loses focus
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        releaseFloor('background');
+      }
+    };
+    const handleBlur = () => {
+      releaseFloor('blur');
+    };
+    window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [releaseFloor]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      teardownPeer();
+    };
+  }, [teardownPeer]);
+
+  return {
+    voiceState,
+    floorHolder,
+    remainingSeconds,
+    incomingMuted,
+    setIncomingMuted,
+    needsAudioUnlock,
+    micStatus,
+    voiceNotice,
+    setVoiceNotice,
+    remoteAudioRef,
+    requestVoice,
+    respondVoice,
+    startTalking,
+    releaseFloor,
+    stopVoice,
+    unlockAudio,
+  };
+}

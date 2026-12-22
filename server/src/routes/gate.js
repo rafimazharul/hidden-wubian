@@ -66,6 +66,7 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
         maintenanceMode: Boolean(config?.maintenanceMode),
         maintenanceMessage: config?.maintenanceMessage || '',
         announcement: config?.announcement || '',
+        voiceEnabled: config?.voiceEnabled !== false,
         campusQuestion: config?.campusQuestion || 'What is the short name of our university?',
       });
     } catch (err) {

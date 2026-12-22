@@ -34,6 +34,10 @@ const reportSchema = new mongoose.Schema(
       default: '',
       maxlength: 500,
     },
+    voiceWasActive: {
+      type: Boolean,
+      default: false,
+    },
     status: {
       type: String,
       enum: ['open', 'resolved', 'dismissed'],

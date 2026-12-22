@@ -30,6 +30,10 @@ const siteConfigSchema = new mongoose.Schema(
       default: '',
       maxlength: 300,
     },
+    voiceEnabled: {
+      type: Boolean,
+      default: true,
+    },
     blockedWords: {
       en: { type: [String], default: [] },
       bn: { type: [String], default: [] },

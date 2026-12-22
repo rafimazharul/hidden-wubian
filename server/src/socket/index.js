@@ -16,6 +16,7 @@ import {
   getCachedUserStatus,
   pruneExpiredCaches,
 } from '../services/cacheService.js';
+import { getIceServers } from '../services/iceService.js';
 import { recordChatStarted } from '../services/statsService.js';
 import {
   checkMessageModeration,
@@ -635,6 +636,87 @@ export function createSocketServer(
       if (!(await ensureAllowed(ack))) return;
       const inviteId = typeof payload === 'object' ? String(payload?.inviteId || '') : '';
       const result = friendInviteManager.cancelInvite(anonId, inviteId);
+      ack?.(result);
+    });
+
+    // =========================================================================
+    // Optional Push-to-Talk Voice (WebRTC Signaling + Server Floor Referee)
+    // =========================================================================
+
+    socket.on('voice:request', async (_payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('voice:request', ack)) return;
+      try {
+        if (!(await ensureNotRestrictedOrMaintenance(ack))) return;
+        const config = await getCachedSiteConfig();
+        if (config && config.voiceEnabled === false) {
+          ack?.({ ok: false, error: 'Voice chat is currently disabled by the admin.' });
+          return;
+        }
+        const result = chatManager.requestVoice(anonId);
+        ack?.(result);
+      } catch (err) {
+        console.error(`[SOCKET] voice:request error: ${err?.message}`);
+        ack?.({ ok: false, error: 'Could not send voice request.' });
+      }
+    });
+
+    socket.on('voice:respond', async (payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('voice:respond', ack)) return;
+      try {
+        const accept = Boolean(payload && payload.accept);
+        if (accept) {
+          if (!(await ensureNotRestrictedOrMaintenance(ack))) return;
+          const config = await getCachedSiteConfig();
+          if (config && config.voiceEnabled === false) {
+            chatManager.stopVoiceForUser(anonId, 'admin_disabled');
+            ack?.({ ok: false, error: 'Voice chat is currently disabled by the admin.' });
+            return;
+          }
+        }
+        const iceServers = accept ? await getIceServers() : [];
+        const result = chatManager.respondVoiceRequest(anonId, accept, iceServers);
+        ack?.(result);
+      } catch (err) {
+        console.error(`[SOCKET] voice:respond error: ${err?.message}`);
+        ack?.({ ok: false, error: 'Could not respond to voice request.' });
+      }
+    });
+
+    socket.on('voice:floor_request', async (_payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('voice:floor_request', ack)) return;
+      const result = chatManager.requestVoiceFloor(anonId);
+      ack?.(result);
+    });
+
+    socket.on('voice:floor_release', async (payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('voice:floor_release', ack)) return;
+      const reason =
+        typeof payload?.reason === 'string' && payload.reason.length <= 32
+          ? payload.reason
+          : 'released';
+      const result = chatManager.releaseVoiceFloor(anonId, reason);
+      ack?.(result);
+    });
+
+    socket.on('voice:signal', async (payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('voice:signal', ack)) return;
+      const result = chatManager.relayVoiceSignal(anonId, payload);
+      ack?.(result);
+    });
+
+    socket.on('voice:stop', async (payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('voice:stop', ack)) return;
+      const reason =
+        typeof payload?.reason === 'string' && payload.reason.length <= 32
+          ? payload.reason
+          : 'stopped';
+      const result = chatManager.stopVoiceForUser(anonId, reason);
       ack?.(result);
     });
 

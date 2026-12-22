@@ -15,6 +15,7 @@ export function SessionProvider({ children }) {
     maintenanceMode: false,
     maintenanceMessage: '',
     announcement: '',
+    voiceEnabled: true,
     campusQuestion: '',
   });
 
@@ -78,6 +79,7 @@ export function SessionProvider({ children }) {
         maintenanceMode: Boolean(data.maintenanceMode),
         maintenanceMessage: data.maintenanceMessage || '',
         announcement: data.announcement || '',
+        voiceEnabled: data.voiceEnabled !== false,
         campusQuestion: data.campusQuestion || '',
       };
       setSession(next);

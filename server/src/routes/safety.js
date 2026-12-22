@@ -132,13 +132,26 @@ export function createSafetyRouter({ getChatManager, reportRateLimitMax = 10 } =
           Date.now() + EVIDENCE_RETENTION_DAYS * 24 * 60 * 60 * 1000
         );
 
+        // Immediately stop any active push-to-talk voice session when a report is submitted
+        chatManager?.stopVoiceForUser(req.anonId, 'reported');
+
+        const voiceWasActive = Boolean(target.voiceWasActive);
+        const voiceNotice = 'Voice was active during this chat (no audio recorded or stored).';
+        let finalNote = parsed.data.note || '';
+        if (voiceWasActive) {
+          finalNote = finalNote
+            ? `${finalNote} — ${voiceNotice}`.slice(0, 500)
+            : voiceNotice;
+        }
+
         const report = await Report.create({
           reporterId: req.anonId,
           reportedId: target.partnerId,
           chatType: target.chatType === 'friend' ? 'friend' : 'random',
           chatSessionId: target.chatId,
           reason: parsed.data.reason,
-          note: parsed.data.note,
+          note: finalNote,
+          voiceWasActive,
           evidenceExpiresAt,
         });
 

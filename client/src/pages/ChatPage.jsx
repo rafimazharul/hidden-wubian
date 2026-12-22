@@ -20,6 +20,7 @@ import {
   Reply,
   ChevronDown,
   Pencil,
+  Radio,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
@@ -27,8 +28,10 @@ import { ReportDialog } from '../components/ReportDialog.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
 import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
 import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
+import { VoiceWalkieTalkieBar } from '../components/VoiceWalkieTalkieBar.jsx';
 import { renderRichEmojiText } from '../components/GlossyEmoji.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
+import { useVoiceWalkieTalkie } from '../hooks/useVoiceWalkieTalkie.js';
 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_INTERESTS = 3;
@@ -38,6 +41,7 @@ const SUGGESTED_INTERESTS = ['CSE', 'BBA', 'Music', 'Cricket', 'Coding', 'Gaming
 export function ChatPage() {
   const { session, refreshSession } = useSession();
   const {
+    socket,
     socketConnected,
     hasConnectedOnce,
     serverWaking,
@@ -99,6 +103,15 @@ export function ChatPage() {
   const messagesScrollRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+
+  const voice = useVoiceWalkieTalkie({
+    socket,
+    emitWithAck,
+    phase,
+    chatId: chatMeta.chatId,
+    socketConnected,
+    voiceEnabled: session.voiceEnabled !== false,
+  });
 
   useEffect(() => {
     if (!session.loading && !session.gateVerified && !session.banned && !session.maintenanceMode) {
@@ -246,6 +259,7 @@ export function ChatPage() {
   async function handleEndChat() {
     stopTypingSignal();
     setReplyingTo(null);
+    await voice.stopVoice('ended');
     await emitWithAck('chat:end', {});
   }
 
@@ -366,6 +380,7 @@ export function ChatPage() {
   async function handleOneTapBlock() {
     if (blocking || !canSafetyAct) return;
     stopTypingSignal();
+    void voice.stopVoice('blocked');
     setBlocking(true);
     try {
       const res = await fetch('/api/safety/block', {
@@ -614,6 +629,20 @@ export function ChatPage() {
           </>
         )}
 
+        {phase === 'chatting' && session.voiceEnabled !== false && voice.voiceState === 'off' && (
+          <button
+            type="button"
+            onClick={() => void voice.requestVoice()}
+            disabled={!socketConnected}
+            aria-label="Request push-to-talk voice"
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-45"
+            style={{ borderColor: 'var(--hw-accent)', color: 'var(--hw-accent)' }}
+          >
+            <Radio size={13} aria-hidden="true" />
+            <span>Voice</span>
+          </button>
+        )}
+
         {phase === 'chatting' && (
           <button
             type="button"
@@ -636,6 +665,9 @@ export function ChatPage() {
 
       {/* On PC / Desktop (md+), always keep the chat controls bar visible during active chat */}
       {phase === 'chatting' && <div className="hidden md:block">{renderControlsBar(false)}</div>}
+
+      {/* Optional Push-to-Talk Walkie-Talkie Voice Bar */}
+      {phase === 'chatting' && <VoiceWalkieTalkieBar voice={voice} partnerName={partnerName} />}
 
       {/* Add Friend bar: compact when unlocked/requested, subtle when locked */}
       {phase === 'chatting' &&
@@ -976,7 +1008,7 @@ export function ChatPage() {
               </div>
 
               {!controlsVisible && (
-                <div className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-center">
+                <div className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setControlsVisible(true)}
@@ -994,6 +1026,19 @@ export function ChatPage() {
                     <span>Controls</span>
                     <ChevronDown size={12} aria-hidden="true" />
                   </button>
+                  {session.voiceEnabled !== false && voice.voiceState === 'off' && (
+                    <button
+                      type="button"
+                      onClick={() => void voice.requestVoice()}
+                      disabled={!socketConnected}
+                      aria-label="Request push-to-talk voice"
+                      className="hw-glass pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-100 disabled:opacity-45"
+                      style={{ color: 'var(--hw-accent)' }}
+                    >
+                      <Radio size={11} aria-hidden="true" />
+                      <span>Voice</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1205,6 +1250,7 @@ export function ChatPage() {
         open={reportOpen}
         onClose={() => setReportOpen(false)}
         onReported={(res) => {
+          void voice.stopVoice('reported');
           if (res?.blocked) {
             setPhase('ended');
             setCanSafetyAct(false);
