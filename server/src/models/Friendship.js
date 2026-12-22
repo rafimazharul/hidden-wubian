@@ -31,6 +31,26 @@ const friendshipSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    nicknameByA: {
+      type: String,
+      default: '',
+      maxlength: 30,
+      trim: true,
+    },
+    renamedByA: {
+      type: Boolean,
+      default: false,
+    },
+    nicknameByB: {
+      type: String,
+      default: '',
+      maxlength: 30,
+      trim: true,
+    },
+    renamedByB: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,

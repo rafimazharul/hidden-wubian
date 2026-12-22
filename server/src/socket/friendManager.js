@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { makeFriendLabel } from '../utils/friendLabel.js';
+import { getFriendLabelForUser, makeFriendLabel } from '../utils/friendLabel.js';
 
 export const FRIEND_INVITE_TIMEOUT_MS = 30 * 1000;
 
@@ -13,7 +13,7 @@ export class FriendInviteManager {
     this.verifyFriendshipAndUnblocked = verifyFriendshipAndUnblocked;
     this.inviteTimeoutMs = inviteTimeoutMs;
 
-    // inviteId -> { id, friendshipId, fromId, toId, label, createdAt, expiresAt, timer }
+    // inviteId -> { id, friendshipId, fromId, toId, labelForFrom, labelForTo, createdAt, expiresAt, timer }
     this.pendingInvites = new Map();
   }
 
@@ -25,14 +25,14 @@ export class FriendInviteManager {
         incoming.push({
           inviteId: inv.id,
           friendshipId: inv.friendshipId,
-          label: inv.label,
+          label: inv.labelForTo,
           expiresAt: inv.expiresAt,
         });
       } else if (inv.fromId === anonId) {
         outgoing.push({
           inviteId: inv.id,
           friendshipId: inv.friendshipId,
-          label: inv.label,
+          label: inv.labelForFrom,
           expiresAt: inv.expiresAt,
         });
       }
@@ -79,7 +79,13 @@ export class FriendInviteManager {
     const inviteId = crypto.randomBytes(10).toString('hex');
     const now = Date.now();
     const expiresAt = new Date(now + this.inviteTimeoutMs).toISOString();
-    const label = makeFriendLabel(friendshipId);
+    const fallbackLabel = makeFriendLabel(friendshipId);
+    const labelForFrom = check.friendship
+      ? getFriendLabelForUser(check.friendship, fromId)
+      : fallbackLabel;
+    const labelForTo = check.friendship
+      ? getFriendLabelForUser(check.friendship, toId)
+      : fallbackLabel;
 
     const timer = setTimeout(() => {
       const inv = this.pendingInvites.get(inviteId);
@@ -88,12 +94,12 @@ export class FriendInviteManager {
       this.chatManager.emitToUser(inv.fromId, 'friend:invite_timeout', {
         inviteId,
         friendshipId: inv.friendshipId,
-        label: inv.label,
+        label: inv.labelForFrom,
       });
       this.chatManager.emitToUser(inv.toId, 'friend:invite_timeout', {
         inviteId,
         friendshipId: inv.friendshipId,
-        label: inv.label,
+        label: inv.labelForTo,
       });
     }, this.inviteTimeoutMs);
     timer.unref?.();
@@ -103,7 +109,8 @@ export class FriendInviteManager {
       friendshipId: String(friendshipId),
       fromId,
       toId,
-      label,
+      labelForFrom,
+      labelForTo,
       createdAt: new Date(now).toISOString(),
       expiresAt,
       timer,
@@ -114,13 +121,13 @@ export class FriendInviteManager {
     this.chatManager.emitToUser(fromId, 'friend:invite_sent', {
       inviteId,
       friendshipId: invite.friendshipId,
-      label,
+      label: labelForFrom,
       expiresAt,
     });
     this.chatManager.emitToUser(toId, 'friend:invite_received', {
       inviteId,
       friendshipId: invite.friendshipId,
-      label,
+      label: labelForTo,
       expiresAt,
     });
 
@@ -145,7 +152,7 @@ export class FriendInviteManager {
       this.chatManager.emitToUser(invite.fromId, 'friend:invite_declined', {
         inviteId,
         friendshipId: invite.friendshipId,
-        label: invite.label,
+        label: invite.labelForFrom,
       });
       this.chatManager.emitToUser(invite.toId, 'friend:invite_cleared', {
         inviteId,
@@ -184,12 +191,25 @@ export class FriendInviteManager {
     this.chatManager.emitToUser(invite.fromId, 'friend:invite_cleared', { inviteId });
     this.chatManager.emitToUser(invite.toId, 'friend:invite_cleared', { inviteId });
 
+    const freshLabelForFrom = check.friendship
+      ? getFriendLabelForUser(check.friendship, invite.fromId)
+      : invite.labelForFrom;
+    const freshLabelForTo = check.friendship
+      ? getFriendLabelForUser(check.friendship, invite.toId)
+      : invite.labelForTo;
+
     const session = await this.chatManager.startSession(
       invite.fromId,
       invite.toId,
       'friend',
       invite.friendshipId,
-      { partnerLabel: invite.label }
+      {
+        partnerLabel: freshLabelForFrom,
+        partnerLabels: {
+          [invite.fromId]: freshLabelForFrom,
+          [invite.toId]: freshLabelForTo,
+        },
+      }
     );
 
     if (!session) {

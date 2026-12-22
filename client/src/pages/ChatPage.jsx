@@ -19,16 +19,19 @@ import {
   Plus,
   Reply,
   ChevronDown,
+  Pencil,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { ReportDialog } from '../components/ReportDialog.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
 import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
 
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_INTERESTS = 3;
+const MIN_MESSAGES_FOR_FRIEND = 5;
 const SUGGESTED_INTERESTS = ['CSE', 'BBA', 'Music', 'Cricket', 'Coding', 'Gaming', 'Movies', 'Books'];
 
 export function ChatPage() {
@@ -41,8 +44,10 @@ export function ChatPage() {
     phase,
     setPhase,
     chatMeta,
+    setChatMeta,
     messages,
     setMessages,
+    partnerLastSeenMessageId,
     myMessageCount,
     partnerMessageCount,
     friendUnlocked,
@@ -55,8 +60,10 @@ export function ChatPage() {
     setCanSafetyAct,
     searchInterests,
     interestFallbackActive,
+    refreshFriends,
     emitWithAck,
     emitTyping,
+    emitSeen,
   } = useSocket();
   const navigate = useNavigate();
 
@@ -72,13 +79,21 @@ export function ChatPage() {
   const [friendBusy, setFriendBusy] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
-  // Sticky chat controls bar: hidden by default during active chat, revealed smoothly when scrolling up (or tapping the mini pill)
+  const [onlyTwoUsersOpen, setOnlyTwoUsersOpen] = useState(false);
+  const [nextConfirming, setNextConfirming] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState('');
+  // Mobile-only sticky chat controls bar: hidden by default during active chat, revealed smoothly when scrolling up (desktop always shows controls)
   const [controlsVisible, setControlsVisible] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
 
   const typingTimerRef = useRef(null);
   const highlightTimerRef = useRef(null);
+  const nextConfirmTimerRef = useRef(null);
   const isTypingSentRef = useRef(false);
+  const lastMarkedSeenRef = useRef(null);
   const lastScrollTopRef = useRef(0);
   const messagesScrollRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -91,6 +106,15 @@ export function ChatPage() {
   }, [session.loading, session.gateVerified, session.banned, session.maintenanceMode, navigate]);
 
   useEffect(() => {
+    if (nextConfirmTimerRef.current) {
+      clearTimeout(nextConfirmTimerRef.current);
+      nextConfirmTimerRef.current = null;
+    }
+    setNextConfirming(false);
+    setRenameOpen(false);
+    setRenameDraft('');
+    setRenameError('');
+    lastMarkedSeenRef.current = null;
     if (phase === 'chatting') {
       setReplyingTo(null);
       setOpenPickerMsgId(null);
@@ -103,6 +127,33 @@ export function ChatPage() {
     }
   }, [phase, chatMeta.chatId]);
 
+  // Emit real-time Seen receipt when partner's latest message is visible to this user
+  useEffect(() => {
+    if (phase !== 'chatting' || !socketConnected) return undefined;
+
+    const markLatestPartnerMessageSeen = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const msg = messages[i];
+        if (msg.sender === 'partner' && msg.id) {
+          if (lastMarkedSeenRef.current !== msg.id) {
+            lastMarkedSeenRef.current = msg.id;
+            emitSeen(msg.id);
+          }
+          break;
+        }
+      }
+    };
+
+    markLatestPartnerMessageSeen();
+    document.addEventListener('visibilitychange', markLatestPartnerMessageSeen);
+    window.addEventListener('focus', markLatestPartnerMessageSeen);
+    return () => {
+      document.removeEventListener('visibilitychange', markLatestPartnerMessageSeen);
+      window.removeEventListener('focus', markLatestPartnerMessageSeen);
+    };
+  }, [phase, socketConnected, messages, emitSeen]);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages.length, partnerTyping]);
@@ -111,6 +162,7 @@ export function ChatPage() {
     return () => {
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      if (nextConfirmTimerRef.current) clearTimeout(nextConfirmTimerRef.current);
     };
   }, []);
 
@@ -128,6 +180,8 @@ export function ChatPage() {
 
   function handleMessagesScroll(e) {
     if (phase !== 'chatting') return;
+    // Auto-hide / scroll-up reveal is mobile-only; desktop keeps controls visible
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
     const currentTop = e.currentTarget.scrollTop;
     const prevTop = lastScrollTopRef.current;
     const delta = currentTop - prevTop;
@@ -196,19 +250,93 @@ export function ChatPage() {
 
   async function handleNextChat() {
     stopTypingSignal();
-    setMessages([]);
-    setReplyingTo(null);
-    setOpenPickerMsgId(null);
     setInputError('');
     setModerationWarning('');
-    setStatusBanner('');
     const res = await emitWithAck('chat:next', { interests });
     if (res && !res.ok) {
+      if (res.onlyTwoUsers) {
+        setOnlyTwoUsersOpen(true);
+        return;
+      }
       if (res.restricted) {
         setModerationWarning(res.error);
       } else {
         setInputError(res.error || 'Could not find a new match.');
       }
+      return;
+    }
+    setMessages([]);
+    setReplyingTo(null);
+    setOpenPickerMsgId(null);
+    setStatusBanner('');
+  }
+
+  function handleNextButtonClick() {
+    if (phase !== 'chatting' || !socketConnected) return;
+    // If only 2 total users are online on the site, Next is not allowed — show popup instead
+    if (onlineCount <= 2) {
+      setNextConfirming(false);
+      if (nextConfirmTimerRef.current) {
+        clearTimeout(nextConfirmTimerRef.current);
+        nextConfirmTimerRef.current = null;
+      }
+      setOnlyTwoUsersOpen(true);
+      return;
+    }
+
+    if (!nextConfirming) {
+      setNextConfirming(true);
+      if (nextConfirmTimerRef.current) clearTimeout(nextConfirmTimerRef.current);
+      nextConfirmTimerRef.current = setTimeout(() => {
+        setNextConfirming(false);
+        nextConfirmTimerRef.current = null;
+      }, 4000);
+      return;
+    }
+
+    if (nextConfirmTimerRef.current) {
+      clearTimeout(nextConfirmTimerRef.current);
+      nextConfirmTimerRef.current = null;
+    }
+    setNextConfirming(false);
+    void handleNextChat();
+  }
+
+  async function handleSaveInChatFriendName(e) {
+    e?.preventDefault();
+    if (!chatMeta.friendshipId || !chatMeta.canRename || renameBusy) return;
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setRenameError('Please enter a name.');
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError('');
+    try {
+      const res = await fetch(`/api/friends/${chatMeta.friendshipId}/rename`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setRenameError(data?.error || 'Could not save friend name.');
+        return;
+      }
+      setChatMeta((prev) => ({
+        ...prev,
+        partnerLabel: data.label,
+        canRename: false,
+      }));
+      setRenameOpen(false);
+      setRenameDraft('');
+      setStatusBanner(`Saved friend name as "${data.label}".`);
+      void refreshFriends();
+    } catch {
+      setRenameError('Network error while saving name.');
+    } finally {
+      setRenameBusy(false);
     }
   }
 
@@ -294,6 +422,13 @@ export function ChatPage() {
   function handleDraftChange(value) {
     setDraft(value);
     if (inputError) setInputError('');
+    if (nextConfirming) {
+      setNextConfirming(false);
+      if (nextConfirmTimerRef.current) {
+        clearTimeout(nextConfirmTimerRef.current);
+        nextConfirmTimerRef.current = null;
+      }
+    }
 
     if (phase !== 'chatting') return;
 
@@ -313,7 +448,10 @@ export function ChatPage() {
 
   async function handleSendMessage(e) {
     e?.preventDefault();
-    if (phase !== 'chatting') return;
+    if (phase !== 'chatting' || !socketConnected) return;
+
+    // Keep mobile virtual keyboard open by preserving focus inside the user gesture
+    inputRef.current?.focus({ preventScroll: true });
 
     const trimmed = draft.trim();
     if (!trimmed) return;
@@ -323,6 +461,13 @@ export function ChatPage() {
     }
 
     stopTypingSignal();
+    if (nextConfirming) {
+      setNextConfirming(false);
+      if (nextConfirmTimerRef.current) {
+        clearTimeout(nextConfirmTimerRef.current);
+        nextConfirmTimerRef.current = null;
+      }
+    }
     const pendingText = draft;
     const pendingReply = replyingTo;
     setDraft('');
@@ -469,28 +614,15 @@ export function ChatPage() {
         )}
 
         {phase === 'chatting' && (
-          <>
-            {!isFriendChat && (
-              <button
-                type="button"
-                onClick={handleNextChat}
-                className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-              >
-                <SkipForward size={14} aria-hidden="true" />
-                <span>Next</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleEndChat}
-              className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
-              style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-            >
-              <Square size={12} aria-hidden="true" />
-              <span>End</span>
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={handleEndChat}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+            style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+          >
+            <Square size={12} aria-hidden="true" />
+            <span>End</span>
+          </button>
         )}
       </div>
     </div>
@@ -501,67 +633,160 @@ export function ChatPage() {
       {/* Outside active chat, show the standard top status/actions bar */}
       {phase !== 'chatting' && renderControlsBar(false)}
 
+      {/* On PC / Desktop (md+), always keep the chat controls bar visible during active chat */}
+      {phase === 'chatting' && <div className="hidden md:block">{renderControlsBar(false)}</div>}
+
       {/* Add Friend bar: compact when unlocked/requested, subtle when locked */}
       {phase === 'chatting' &&
         !isFriendChat &&
         (friendUnlocked || friendStatus !== 'none' || !composerFocused) && (
-          <div className="hw-glass flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-2xl px-3.5 py-1.5 text-xs">
-            {friendStatus === 'friends' ? (
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold" style={{ color: 'var(--hw-accent)' }}>
-                  You are friends! Reconnect anytime from Friends.
-                </span>
-                <Link to="/friends" className="font-semibold underline" style={{ color: 'var(--hw-accent)' }}>
-                  Open Friends
-                </Link>
-              </div>
-            ) : friendStatus === 'received' ? (
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold">Your partner sent a friend request!</span>
-                <div className="flex items-center gap-1.5">
+          <div className="hw-glass flex shrink-0 flex-col gap-2 rounded-2xl px-3.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {friendStatus === 'friends' ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold" style={{ color: 'var(--hw-accent)' }}>
+                    Friends{chatMeta.partnerLabel ? ` · ${chatMeta.partnerLabel}` : '!'} Reconnect
+                    anytime from Friends.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {chatMeta.friendshipId && chatMeta.canRename && !renameOpen && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenameOpen(true);
+                          setRenameError('');
+                        }}
+                        className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                        style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                      >
+                        <Pencil size={11} aria-hidden="true" />
+                        Save Name (1x)
+                      </button>
+                    )}
+                    <Link
+                      to="/friends"
+                      className="font-semibold underline"
+                      style={{ color: 'var(--hw-accent)' }}
+                    >
+                      Open Friends
+                    </Link>
+                  </div>
+                </div>
+              ) : friendStatus === 'received' ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold">Your partner sent a friend request!</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={friendBusy}
+                      onClick={() => handleRespondFriendRequest(true)}
+                      className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+                    >
+                      <Check size={13} aria-hidden="true" />
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      disabled={friendBusy}
+                      onClick={() => handleRespondFriendRequest(false)}
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
+                      style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                    >
+                      <X size={13} aria-hidden="true" />
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ) : friendStatus === 'sent' ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <span className="hw-text-muted">
+                    Friend request sent
+                    {chatMeta.partnerLabel && !chatMeta.canRename
+                      ? ` (saved as ${chatMeta.partnerLabel})`
+                      : ' — waiting for partner to accept...'}
+                  </span>
+                  {chatMeta.friendshipId && chatMeta.canRename && !renameOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRenameOpen(true);
+                        setRenameError('');
+                      }}
+                      className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                      style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                    >
+                      <Pencil size={11} aria-hidden="true" />
+                      Save Name (1x)
+                    </button>
+                  )}
+                </div>
+              ) : friendUnlocked ? (
+                <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium" style={{ color: 'var(--hw-accent)' }}>
+                    Add Friend unlocked! ({MIN_MESSAGES_FOR_FRIEND}+ messages each)
+                  </span>
                   <button
                     type="button"
                     disabled={friendBusy}
-                    onClick={() => handleRespondFriendRequest(true)}
-                    className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold"
+                    onClick={handleSendFriendRequest}
+                    className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold"
                   >
-                    <Check size={13} aria-hidden="true" />
-                    Accept
-                  </button>
-                  <button
-                    type="button"
-                    disabled={friendBusy}
-                    onClick={() => handleRespondFriendRequest(false)}
-                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
-                    style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-                  >
-                    <X size={13} aria-hidden="true" />
-                    Decline
+                    <UserPlus size={13} aria-hidden="true" />
+                    Add Friend
                   </button>
                 </div>
-              </div>
-            ) : friendStatus === 'sent' ? (
-              <span className="hw-text-muted">Friend request sent — waiting for partner to accept...</span>
-            ) : friendUnlocked ? (
-              <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                <span className="font-medium" style={{ color: 'var(--hw-accent)' }}>
-                  Add Friend unlocked! (10+ messages each)
+              ) : (
+                <span className="hw-text-muted">
+                  Friend unlock: You {Math.min(myMessageCount, MIN_MESSAGES_FOR_FRIEND)}/
+                  {MIN_MESSAGES_FOR_FRIEND} · Partner{' '}
+                  {Math.min(partnerMessageCount, MIN_MESSAGES_FOR_FRIEND)}/{MIN_MESSAGES_FOR_FRIEND}
                 </span>
+              )}
+            </div>
+
+            {renameOpen && chatMeta.friendshipId && chatMeta.canRename && (
+              <form
+                onSubmit={handleSaveInChatFriendName}
+                className="flex flex-wrap items-center gap-1.5 border-t pt-1.5"
+                style={{ borderColor: 'var(--hw-border)' }}
+              >
+                <input
+                  type="text"
+                  maxLength={30}
+                  value={renameDraft}
+                  onChange={(e) => {
+                    setRenameDraft(e.target.value);
+                    if (renameError) setRenameError('');
+                  }}
+                  placeholder="Save friend name (one time only)..."
+                  className="hw-input min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 text-xs"
+                  style={{ minHeight: '34px' }}
+                />
+                <button
+                  type="submit"
+                  disabled={renameBusy || !renameDraft.trim()}
+                  className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full px-3 py-1 text-xs font-bold disabled:opacity-45"
+                >
+                  <Check size={12} aria-hidden="true" />
+                  {renameBusy ? 'Saving...' : 'Save'}
+                </button>
                 <button
                   type="button"
-                  disabled={friendBusy}
-                  onClick={handleSendFriendRequest}
-                  className="hw-btn-primary inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold"
+                  onClick={() => {
+                    setRenameOpen(false);
+                    setRenameError('');
+                  }}
+                  className="inline-flex min-h-8 cursor-pointer items-center rounded-full border px-2.5 py-1 text-xs font-semibold"
+                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
                 >
-                  <UserPlus size={13} aria-hidden="true" />
-                  Add Friend
+                  Cancel
                 </button>
-              </div>
-            ) : (
-              <span className="hw-text-muted">
-                Friend unlock: You {Math.min(myMessageCount, 10)}/10 · Partner{' '}
-                {Math.min(partnerMessageCount, 10)}/10
-              </span>
+                {renameError && (
+                  <span className="w-full text-[11px]" style={{ color: 'var(--hw-danger)' }}>
+                    {renameError}
+                  </span>
+                )}
+              </form>
             )}
           </div>
         )}
@@ -732,10 +957,10 @@ export function ChatPage() {
 
       {(phase === 'chatting' || phase === 'ended') && (
         <div className="relative flex min-h-0 flex-1 flex-col gap-1.5">
-          {/* Auto-hiding sticky glass controls bar during active chat:
-              Hidden by default for a clean view; slides in smoothly when scrolling up (or tapping mini pill) */}
+          {/* Mobile-only auto-hiding sticky glass controls bar during active chat:
+              Hidden by default on phones; slides in smoothly when scrolling up (or tapping mini pill) */}
           {phase === 'chatting' && (
-            <>
+            <div className="md:hidden">
               <div
                 aria-hidden={!controlsVisible}
                 className="pointer-events-none absolute inset-x-0 top-0 z-20 transition-all duration-200 ease-out"
@@ -754,7 +979,7 @@ export function ChatPage() {
                   <button
                     type="button"
                     onClick={() => setControlsVisible(true)}
-                    aria-label="Show chat controls (Next, End, Report, Block)"
+                    aria-label="Show chat controls (End, Report, Block)"
                     className="hw-glass pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold hw-text-muted transition-opacity hover:opacity-100"
                   >
                     <span
@@ -770,7 +995,7 @@ export function ChatPage() {
                   </button>
                 </div>
               )}
-            </>
+            </div>
           )}
 
           {/* Scrollable message feed */}
@@ -780,7 +1005,7 @@ export function ChatPage() {
             role="log"
             aria-live="polite"
             aria-label="Chat messages"
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-8 pb-2 sm:px-2"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-8 pb-2 sm:px-2 md:pt-2"
           >
             {statusBanner && (
               <div
@@ -804,6 +1029,7 @@ export function ChatPage() {
                 partnerName={partnerName}
                 disabled={phase !== 'chatting'}
                 isHighlighted={highlightedMsgId === msg.id}
+                isSeen={msg.sender === 'me' && msg.id === partnerLastSeenMessageId}
                 pickerOpen={openPickerMsgId === msg.id}
                 onOpenPicker={(id) => setOpenPickerMsgId(id)}
                 onClosePicker={() => setOpenPickerMsgId(null)}
@@ -899,6 +1125,31 @@ export function ChatPage() {
               )}
 
               <div className="flex items-end gap-2">
+                {!isFriendChat && (
+                  <button
+                    type="button"
+                    onClick={handleNextButtonClick}
+                    disabled={!socketConnected}
+                    aria-label={nextConfirming ? 'Confirm next match' : 'Skip to next match'}
+                    className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-2xl border px-3 text-xs font-bold transition-colors disabled:opacity-45"
+                    style={
+                      nextConfirming
+                        ? {
+                            backgroundColor: 'var(--hw-warm)',
+                            borderColor: 'var(--hw-warm)',
+                            color: '#ffffff',
+                          }
+                        : {
+                            borderColor: 'var(--hw-border)',
+                            color: 'var(--hw-text)',
+                          }
+                    }
+                  >
+                    <SkipForward size={14} aria-hidden="true" />
+                    <span>{nextConfirming ? 'Sure?' : 'Next'}</span>
+                  </button>
+                )}
+
                 <div className="flex-1">
                   <label htmlFor="chat-composer" className="visually-hidden">
                     Write a message
@@ -925,9 +1176,12 @@ export function ChatPage() {
                 </div>
                 <button
                   type="submit"
-                  disabled={!socketConnected || draft.trim().length === 0}
+                  onMouseDown={(e) => e.preventDefault()}
+                  aria-disabled={!socketConnected || draft.trim().length === 0}
                   aria-label="Send message"
-                  className="hw-btn-primary inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl disabled:opacity-45"
+                  className={`hw-btn-primary inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl transition-opacity ${
+                    !socketConnected || draft.trim().length === 0 ? 'opacity-45' : ''
+                  }`}
                 >
                   <Send size={17} aria-hidden="true" />
                 </button>
@@ -960,6 +1214,12 @@ export function ChatPage() {
       />
 
       <BlockConfirmDialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} />
+
+      <OnlyTwoUsersDialog
+        open={onlyTwoUsersOpen}
+        onClose={() => setOnlyTwoUsersOpen(false)}
+        onEndChat={handleEndChat}
+      />
     </div>
   );
 }

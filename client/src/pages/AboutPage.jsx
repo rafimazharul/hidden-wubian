@@ -41,7 +41,7 @@ export function AboutPage() {
           <Users size={18} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
           <h3 className="text-sm font-bold">Earned Friends</h3>
           <p className="text-xs leading-relaxed hw-text-muted">
-            Add Friend unlocks only after both people send at least 10 real messages in the same
+            Add Friend unlocks only after both people send at least 5 real messages in the same
             chat and both agree to connect.
           </p>
         </div>

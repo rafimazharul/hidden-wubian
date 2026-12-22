@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Reply, Smile } from 'lucide-react';
+import { CheckCheck, Reply, Smile } from 'lucide-react';
 
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 
@@ -29,6 +29,7 @@ export function ChatMessageRow({
   partnerName,
   disabled,
   isHighlighted,
+  isSeen,
   pickerOpen,
   onOpenPicker,
   onClosePicker,
@@ -330,8 +331,20 @@ export function ChatMessageRow({
         </div>
       )}
 
-      <span className="mt-0.5 px-1.5 text-[11px] hw-text-muted">
-        {isMe ? 'You' : partnerName} · {formatTime(msg.sentAt)}
+      <span className="mt-0.5 inline-flex items-center gap-1 px-1.5 text-[11px] hw-text-muted">
+        <span>
+          {isMe ? 'You' : partnerName} · {formatTime(msg.sentAt)}
+        </span>
+        {isMe && isSeen && (
+          <span
+            className="inline-flex items-center gap-0.5 font-semibold"
+            style={{ color: 'var(--hw-accent)' }}
+          >
+            <span>·</span>
+            <CheckCheck size={12} aria-hidden="true" />
+            <span>Seen</span>
+          </span>
+        )}
       </span>
     </div>
   );

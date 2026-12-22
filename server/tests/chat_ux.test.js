@@ -132,3 +132,37 @@ test('Reactions enforce allowed emoji, 1 per user per message, toggle removal, c
   const resumed = sB2.events.find((e) => e.event === 'chat:resumed');
   assert.deepEqual(resumed.payload.messages[0].reactions, [{ emoji: '❤️', count: 1, byMe: false }]);
 });
+
+test('Seen receipts notify partner, reject marking own messages, and survive reconnect', async () => {
+  const cm = new ChatManager();
+  const sA = createMockSocket('sA');
+  const sB = createMockSocket('sB');
+  cm.registerSocket('uA', sA);
+  cm.registerSocket('uB', sB);
+  await cm.joinRandomQueue('uA');
+  await cm.joinRandomQueue('uB');
+
+  const msg = cm.sendMessage('uA', 'Hey, did you see this?');
+  assert.equal(msg.ok, true);
+
+  // Sender cannot mark their own message as seen
+  assert.equal(cm.markSeen('uA', msg.message.id).ok, false);
+
+  // Unknown message ID is rejected
+  assert.equal(cm.markSeen('uB', 'missing_id').ok, false);
+
+  // Partner marks uA's message as seen -> uA receives chat:seen event
+  const seenRes = cm.markSeen('uB', msg.message.id);
+  assert.equal(seenRes.ok, true);
+  assert.equal(seenRes.lastSeenMessageId, msg.message.id);
+
+  const seenEvent = sA.events.find((e) => e.event === 'chat:seen');
+  assert.ok(seenEvent);
+  assert.equal(seenEvent.payload.lastSeenMessageId, msg.message.id);
+
+  // Reconnecting uA receives partnerLastSeenMessageId in chat:resumed
+  const sA2 = createMockSocket('sA2');
+  cm.registerSocket('uA', sA2);
+  const resumed = sA2.events.find((e) => e.event === 'chat:resumed');
+  assert.equal(resumed.payload.partnerLastSeenMessageId, msg.message.id);
+});

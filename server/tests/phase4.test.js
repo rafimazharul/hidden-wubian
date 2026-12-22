@@ -80,7 +80,7 @@ test('ChatManager prioritizes shared interests and falls back to random after ti
   cm.clearAllTimers();
 });
 
-test('Add Friend unlocks strictly after BOTH users send at least 10 messages each', async () => {
+test('Add Friend unlocks strictly after BOTH users send at least 5 messages each', async () => {
   const cm = new ChatManager();
   const sA = createMockSocket('sA');
   const sB = createMockSocket('sB');
@@ -89,22 +89,22 @@ test('Add Friend unlocks strictly after BOTH users send at least 10 messages eac
   await cm.joinRandomQueue('uA');
   await cm.joinRandomQueue('uB');
 
-  for (let i = 1; i <= 10; i += 1) {
+  for (let i = 1; i <= 5; i += 1) {
     cm.spamTracker.clear();
     cm.sendMessage('uA', `A msg ${i}`);
   }
-  for (let i = 1; i <= 9; i += 1) {
+  for (let i = 1; i <= 4; i += 1) {
     cm.spamTracker.clear();
     cm.sendMessage('uB', `B msg ${i}`);
   }
 
-  // 10 vs 9 -> still locked!
+  // 5 vs 4 -> still locked!
   assert.equal(sA.events.some((e) => e.event === 'friend:unlocked'), false);
   assert.equal(cm.getActiveSession('uA').friendUnlocked, false);
 
-  // B sends 10th message -> unlocked for both!
+  // B sends 5th message -> unlocked for both!
   cm.spamTracker.clear();
-  cm.sendMessage('uB', 'B msg 10');
+  cm.sendMessage('uB', 'B msg 5');
   assert.equal(cm.getActiveSession('uA').friendUnlocked, true);
   assert.ok(sA.events.some((e) => e.event === 'friend:unlocked'));
   assert.ok(sB.events.some((e) => e.event === 'friend:unlocked'));
@@ -218,24 +218,55 @@ test(
 
       const app = createApp({ getChatManager: () => cm });
       const cookieA = makeSignedCookie(uA, env.cookieSecret);
+      const cookieB = makeSignedCookie(uB, env.cookieSecret);
       const cookieC = makeSignedCookie(uC, env.cookieSecret);
 
-      // 1. uA sees uB as online with anonymous label and NO raw anonId leaked
+      // 1. uA sees uB as online with anonymous label, canRename=true, and NO raw anonId leaked
       const listRes = await request(app).get('/api/friends').set('Cookie', cookieA);
       assert.equal(listRes.status, 200);
       assert.equal(listRes.body.friends.length, 1);
       assert.equal(listRes.body.friends[0].friendshipId, friendshipId);
       assert.equal(listRes.body.friends[0].online, true);
+      assert.equal(listRes.body.friends[0].canRename, true);
       assert.match(listRes.body.friends[0].label, /^WUBian #[A-F0-9]{4}$/);
       assert.equal(JSON.stringify(listRes.body).includes(uB), false);
 
-      // 2. Unrelated user uC cannot remove or block uA-uB's friendship
+      // 2. uA can rename friend ONCE; second rename returns 409; uB still sees default label & canRename=true
+      const rename1 = await request(app)
+        .post(`/api/friends/${friendshipId}/rename`)
+        .set('Cookie', cookieA)
+        .send({ name: 'CSE Buddy' });
+      assert.equal(rename1.status, 200);
+      assert.equal(rename1.body.label, 'CSE Buddy');
+      assert.equal(rename1.body.canRename, false);
+
+      const rename2 = await request(app)
+        .post(`/api/friends/${friendshipId}/rename`)
+        .set('Cookie', cookieA)
+        .send({ name: 'Second Try' });
+      assert.equal(rename2.status, 409);
+
+      const listAfterA = await request(app).get('/api/friends').set('Cookie', cookieA);
+      assert.equal(listAfterA.body.friends[0].label, 'CSE Buddy');
+      assert.equal(listAfterA.body.friends[0].canRename, false);
+
+      const listAfterB = await request(app).get('/api/friends').set('Cookie', cookieB);
+      assert.match(listAfterB.body.friends[0].label, /^WUBian #[A-F0-9]{4}$/);
+      assert.equal(listAfterB.body.friends[0].canRename, true);
+
+      // 3. Unrelated user uC cannot rename, remove, or block uA-uB's friendship
+      const unauthRename = await request(app)
+        .post(`/api/friends/${friendshipId}/rename`)
+        .set('Cookie', cookieC)
+        .send({ name: 'Hacker' });
+      assert.equal(unauthRename.status, 404);
+
       const unauthRes = await request(app)
         .post(`/api/friends/${friendshipId}/remove`)
         .set('Cookie', cookieC);
       assert.equal(unauthRes.status, 404);
 
-      // 3. uA blocks friend -> creates Block & deletes Friendship
+      // 4. uA blocks friend -> creates Block & deletes Friendship
       const blockRes = await request(app)
         .post(`/api/friends/${friendshipId}/block`)
         .set('Cookie', cookieA);

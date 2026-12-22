@@ -139,7 +139,7 @@ export function LandingPage() {
           </span>
           <h2 className="mt-3.5 text-sm font-bold">Earned Friends</h2>
           <p className="mt-1 text-xs leading-relaxed hw-text-muted">
-            Exchange 10 messages each to unlock Add Friend and reconnect whenever both are online.
+            Exchange 5 messages each to unlock Add Friend and reconnect whenever both are online.
           </p>
         </article>
       </section>

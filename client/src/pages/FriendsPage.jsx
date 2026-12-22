@@ -11,6 +11,7 @@ import {
   X,
   AlertCircle,
   Loader2,
+  Pencil,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
@@ -36,6 +37,8 @@ export function FriendsPage() {
   const [actionError, setActionError] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
   const prevPhaseRef = useRef(phase);
 
   useEffect(() => {
@@ -83,6 +86,38 @@ export function FriendsPage() {
   async function handleCancelInvite(inviteId) {
     setActionError('');
     await emitWithAck('friend:invite_cancel', { inviteId });
+  }
+
+  async function handleRenameFriend(e, friendshipId) {
+    e?.preventDefault();
+    const trimmed = renameDraft.trim();
+    if (!trimmed) {
+      setActionError('Please enter a name for your friend.');
+      return;
+    }
+    setActionError('');
+    setBusyId(friendshipId);
+    try {
+      const res = await fetch(`/api/friends/${friendshipId}/rename`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data?.error || 'Could not rename friend.');
+        return;
+      }
+      setRenamingId(null);
+      setRenameDraft('');
+      setInviteNotice(`Saved friend name as "${data.label}".`);
+      await refreshFriends();
+    } catch {
+      setActionError('Network error while renaming friend.');
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function handleRemoveFriend(friendshipId) {
@@ -285,7 +320,7 @@ export function FriendsPage() {
           <div className="hw-surface-muted mt-4 rounded-2xl p-6 text-center">
             <p className="text-sm font-semibold">No friends yet</p>
             <p className="mt-1.5 text-xs leading-relaxed hw-text-muted">
-              Start a random chat and exchange at least <strong>10 messages each</strong> in the
+              Start a random chat and exchange at least <strong>5 messages each</strong> in the
               same conversation to unlock the <strong>Add Friend</strong> button.
             </p>
           </div>
@@ -303,70 +338,129 @@ export function FriendsPage() {
                 !hasOutgoing &&
                 busyId !== friend.friendshipId;
 
+              const isRenaming = renamingId === friend.friendshipId;
+
               return (
                 <li
                   key={friend.friendshipId}
-                  className="hw-surface-muted flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4"
+                  className="hw-surface-muted flex flex-col gap-3 rounded-2xl p-4"
                 >
-                  <div className="flex items-center gap-3">
-                    <span
-                      className="h-3 w-3 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: friend.online
-                          ? friend.inChat
-                            ? 'var(--hw-warm)'
-                            : 'var(--hw-accent)'
-                          : 'var(--hw-border)',
-                      }}
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <div className="text-sm font-bold">{friend.label}</div>
-                      <div className="text-xs hw-text-muted">
-                        {friend.online
-                          ? friend.inChat
-                            ? 'Online · In another chat'
-                            : 'Online · Available to chat'
-                          : 'Offline'}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="h-3 w-3 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: friend.online
+                            ? friend.inChat
+                              ? 'var(--hw-warm)'
+                              : 'var(--hw-accent)'
+                            : 'var(--hw-border)',
+                        }}
+                        aria-hidden="true"
+                      />
+                      <div>
+                        <div className="text-sm font-bold">{friend.label}</div>
+                        <div className="text-xs hw-text-muted">
+                          {friend.online
+                            ? friend.inChat
+                              ? 'Online · In another chat'
+                              : 'Online · Available to chat'
+                            : 'Offline'}
+                        </div>
                       </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!canInvite}
+                        onClick={() => handleInvite(friend.friendshipId)}
+                        className="hw-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold disabled:opacity-45"
+                      >
+                        <MessageSquareText size={14} aria-hidden="true" />
+                        {hasOutgoing ? 'Invited...' : 'Invite to Chat'}
+                      </button>
+                      {friend.canRename && !isRenaming && (
+                        <button
+                          type="button"
+                          disabled={busyId === friend.friendshipId}
+                          onClick={() => {
+                            setRenamingId(friend.friendshipId);
+                            setRenameDraft('');
+                            setActionError('');
+                          }}
+                          aria-label={`Rename ${friend.label} once`}
+                          title="Save custom name (one time only)"
+                          className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                          style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                        >
+                          <Pencil size={13} aria-hidden="true" />
+                          <span>Rename (1x)</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busyId === friend.friendshipId}
+                        onClick={() => handleRemoveFriend(friend.friendshipId)}
+                        aria-label={`Remove ${friend.label}`}
+                        title="Remove friend"
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                        style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                      >
+                        <UserMinus size={14} aria-hidden="true" />
+                        <span className="hidden sm:inline">Remove</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === friend.friendshipId}
+                        onClick={() => handleBlockFriend(friend.friendshipId)}
+                        aria-label={`Block ${friend.label}`}
+                        title="Block user"
+                        className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
+                        style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+                      >
+                        <ShieldBan size={14} aria-hidden="true" />
+                        <span className="hidden sm:inline">Block</span>
+                      </button>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!canInvite}
-                      onClick={() => handleInvite(friend.friendshipId)}
-                      className="hw-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold disabled:opacity-45"
+                  {isRenaming && (
+                    <form
+                      onSubmit={(e) => handleRenameFriend(e, friend.friendshipId)}
+                      className="flex flex-wrap items-center gap-2 border-t pt-3"
+                      style={{ borderColor: 'var(--hw-border)' }}
                     >
-                      <MessageSquareText size={14} aria-hidden="true" />
-                      {hasOutgoing ? 'Invited...' : 'Invite to Chat'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === friend.friendshipId}
-                      onClick={() => handleRemoveFriend(friend.friendshipId)}
-                      aria-label={`Remove ${friend.label}`}
-                      title="Remove friend"
-                      className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
-                      style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-                    >
-                      <UserMinus size={14} aria-hidden="true" />
-                      <span className="hidden sm:inline">Remove</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === friend.friendshipId}
-                      onClick={() => handleBlockFriend(friend.friendshipId)}
-                      aria-label={`Block ${friend.label}`}
-                      title="Block user"
-                      className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
-                      style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
-                    >
-                      <ShieldBan size={14} aria-hidden="true" />
-                      <span className="hidden sm:inline">Block</span>
-                    </button>
-                  </div>
+                      <input
+                        type="text"
+                        maxLength={30}
+                        value={renameDraft}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        placeholder="Enter friend name (can only be saved once)..."
+                        className="hw-input min-w-0 flex-1 rounded-xl border px-3 py-2 text-xs sm:text-sm"
+                        style={{ minHeight: '38px' }}
+                      />
+                      <button
+                        type="submit"
+                        disabled={busyId === friend.friendshipId || !renameDraft.trim()}
+                        className="hw-btn-primary inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold disabled:opacity-45"
+                      >
+                        <Check size={13} aria-hidden="true" />
+                        Save Name
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenamingId(null);
+                          setRenameDraft('');
+                        }}
+                        className="inline-flex min-h-9 cursor-pointer items-center rounded-full border px-3 py-1.5 text-xs font-semibold"
+                        style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  )}
                 </li>
               );
             })}

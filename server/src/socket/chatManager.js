@@ -6,7 +6,7 @@ export const RECONNECT_GRACE_MS = 30 * 1000;
 export const INTEREST_FALLBACK_MS = 15 * 1000;
 export const MAX_RECENT_MESSAGES = 20;
 export const MAX_SESSION_MESSAGE_LOOKUP = 150;
-export const MIN_MESSAGES_FOR_FRIEND = 10;
+export const MIN_MESSAGES_FOR_FRIEND = 5;
 export const ALLOWED_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 
 const ALLOWED_REACTION_SET = new Set(ALLOWED_REACTIONS);
@@ -132,8 +132,8 @@ export class ChatManager {
         socket.emit('chat:resumed', {
           chatId: session.id,
           type: session.type,
-          friendshipId: session.type === 'friend' ? session.id : null,
-          partnerLabel: session.partnerLabel || null,
+          friendshipId: session.type === 'friend' ? session.id : session.friendshipId || null,
+          partnerLabel: this.getPartnerLabelForUser(session, anonId),
           sharedInterests: session.sharedInterests || [],
           startedAt: session.startedAt,
           partnerReconnecting: session.disconnectedTimers.has(partnerId),
@@ -141,6 +141,7 @@ export class ChatManager {
           partnerMessageCount: session.messageCounts[partnerId] || 0,
           friendUnlocked: Boolean(session.friendUnlocked),
           friendStatus: this.getFriendStateForUser(session, anonId),
+          partnerLastSeenMessageId: session.lastSeenMessageId?.[partnerId] || null,
           messages: session.recentMessages.map((m) => ({
             id: m.id,
             sender: m.senderId === anonId ? 'me' : 'partner',
@@ -200,6 +201,23 @@ export class ChatManager {
 
   getPartnerId(session, anonId) {
     return session.participants[0] === anonId ? session.participants[1] : session.participants[0];
+  }
+
+  getPartnerLabelForUser(session, anonId) {
+    if (!session) return null;
+    if (session.partnerLabels && session.partnerLabels[anonId]) {
+      return session.partnerLabels[anonId];
+    }
+    return session.partnerLabel || null;
+  }
+
+  updatePartnerLabelForUser(anonId, friendshipId, label) {
+    const session = this.getActiveSession(anonId);
+    if (!session) return;
+    if (session.type === 'friend' && session.id !== String(friendshipId)) return;
+    if (session.type === 'random' && session.friendshipId !== String(friendshipId)) return;
+    if (!session.partnerLabels) session.partnerLabels = {};
+    session.partnerLabels[anonId] = label;
   }
 
   getFriendStateForUser(session, anonId) {
@@ -439,9 +457,15 @@ export class ChatManager {
       messageLookup: new Map(),
       sharedInterests: Array.isArray(options.sharedInterests) ? options.sharedInterests : [],
       partnerLabel: options.partnerLabel || null,
+      partnerLabels: options.partnerLabels ? { ...options.partnerLabels } : null,
+      friendshipId: type === 'friend' ? chatId : null,
       friendUnlocked: false,
       friendRequestBy: null,
       friendAccepted: type === 'friend',
+      lastSeenMessageId: {
+        [userA]: null,
+        [userB]: null,
+      },
       startedAt: new Date().toISOString(),
       disconnectedTimers: new Map(),
     };
@@ -467,15 +491,20 @@ export class ChatManager {
       chatId,
       type,
       friendshipId: type === 'friend' ? chatId : null,
-      partnerLabel: session.partnerLabel,
       sharedInterests: session.sharedInterests,
       startedAt: session.startedAt,
       friendUnlocked: false,
       friendStatus: type === 'friend' ? 'friends' : 'none',
     };
 
-    this.emitToUser(userA, 'chat:matched', basePayload);
-    this.emitToUser(userB, 'chat:matched', basePayload);
+    this.emitToUser(userA, 'chat:matched', {
+      ...basePayload,
+      partnerLabel: this.getPartnerLabelForUser(session, userA),
+    });
+    this.emitToUser(userB, 'chat:matched', {
+      ...basePayload,
+      partnerLabel: this.getPartnerLabelForUser(session, userB),
+    });
 
     void this.onChatStarted(type);
     void this.onPresenceChange(userA);
@@ -570,7 +599,7 @@ export class ChatManager {
       reactions: new Map(), // anonId -> emoji
     };
 
-    // Only real sanitized text messages increment messageCounts toward the 10-message friend unlock
+    // Only real sanitized text messages increment messageCounts toward the 5-message friend unlock
     session.messageCounts[anonId] = (session.messageCounts[anonId] || 0) + 1;
     session.recentMessages.push(message);
     if (session.recentMessages.length > MAX_RECENT_MESSAGES) {
@@ -635,7 +664,7 @@ export class ChatManager {
   /**
    * Toggles a reaction on a server-generated message inside the user's active chat.
    * Strictly 1 reaction per user per message; tapping the same emoji removes it.
-   * Reactions never count toward the 10-message friend unlock.
+   * Reactions never count toward the 5-message friend unlock.
    */
   toggleReaction(anonId, messageId, emoji) {
     const chatId = this.userActiveChat.get(anonId);
@@ -700,6 +729,47 @@ export class ChatManager {
       chatId,
       isTyping: Boolean(isTyping),
     });
+  }
+
+  /**
+   * Marks the partner's message as seen by anonId and notifies the partner in real time.
+   */
+  markSeen(anonId, messageId) {
+    const chatId = this.userActiveChat.get(anonId);
+    if (!chatId) return { ok: false, error: 'You are not in an active chat.' };
+
+    const session = this.activeChats.get(chatId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'Unauthorized chat participant.' };
+    }
+
+    if (typeof messageId !== 'string' || !messageId.trim()) {
+      return { ok: false, error: 'Invalid message ID.' };
+    }
+
+    const targetMsg = session.messageLookup.get(messageId.trim());
+    if (!targetMsg) {
+      return { ok: false, error: 'Message not found in this chat.' };
+    }
+
+    // Users can only mark their partner's messages as seen
+    if (targetMsg.senderId === anonId) {
+      return { ok: false, error: 'Cannot mark your own message as seen.' };
+    }
+
+    if (session.lastSeenMessageId[anonId] === targetMsg.id) {
+      return { ok: true, lastSeenMessageId: targetMsg.id, unchanged: true };
+    }
+
+    session.lastSeenMessageId[anonId] = targetMsg.id;
+    const partnerId = this.getPartnerId(session, anonId);
+    this.emitToUser(partnerId, 'chat:seen', {
+      chatId,
+      lastSeenMessageId: targetMsg.id,
+      seenAt: new Date().toISOString(),
+    });
+
+    return { ok: true, lastSeenMessageId: targetMsg.id };
   }
 
   endChat(anonId, reason = 'ended') {

@@ -5,7 +5,10 @@ import { AnonUser, Block, DailyStats, Friendship, SiteConfig } from '../models/i
 import { readSignedAnonIdFromCookieHeader } from '../utils/cookies.js';
 import { verifySocketToken } from '../utils/socketToken.js';
 import { getDayKey } from '../utils/dateKey.js';
-import { makeFriendLabel } from '../utils/friendLabel.js';
+import {
+  canUserRenameFriend,
+  getFriendLabelForUser,
+} from '../utils/friendLabel.js';
 import { recordChatStarted } from '../services/statsService.js';
 import {
   checkMessageModeration,
@@ -280,6 +283,13 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
       chatManager.setTyping(anonId, isTyping);
     });
 
+    socket.on('chat:seen', (payload) => {
+      if (!socket.data.verified || !anonId) return;
+      const messageId =
+        typeof payload === 'object' && payload !== null ? payload.messageId : '';
+      chatManager.markSeen(anonId, messageId);
+    });
+
     socket.on('chat:end', async (_payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
       chatManager.endChat(anonId, 'ended');
@@ -290,6 +300,16 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
       if (!(await ensureAllowed(ack))) return;
       try {
         if (!(await ensureNotRestrictedOrMaintenance(ack))) return;
+        // If only 2 users are online on the entire site, Next cannot find another partner
+        if (chatManager.userActiveChat.has(anonId) && chatManager.getOnlineUserCount() <= 2) {
+          ack?.({
+            ok: false,
+            onlyTwoUsers: true,
+            error:
+              'There are only 2 users online on the site right now. You can only end this chat.',
+          });
+          return;
+        }
         const interests = Array.isArray(payload?.interests) ? payload.interests : [];
         const result = await chatManager.nextChat(anonId, { interests });
         ack?.({ ok: true, status: result.status, interests: result.interests || [] });
@@ -299,7 +319,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
       }
     });
 
-    // In-chat Add Friend request (server enforces 10+ messages each in the same conversation)
+    // In-chat Add Friend request (server enforces 5+ messages each in the same conversation)
     socket.on('friend:request', async (_payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
       try {
@@ -331,7 +351,14 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
         if (existing && existing.status === 'accepted') {
           session.friendAccepted = true;
-          ack?.({ ok: true, status: 'friends', friendshipId: String(existing._id) });
+          session.friendshipId = String(existing._id);
+          ack?.({
+            ok: true,
+            status: 'friends',
+            friendshipId: String(existing._id),
+            label: getFriendLabelForUser(existing, anonId),
+            canRename: canUserRenameFriend(existing, anonId),
+          });
           return;
         }
 
@@ -343,26 +370,38 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
           session.friendAccepted = true;
           session.friendRequestBy = null;
+          session.friendshipId = String(existing._id);
           void DailyStats.updateOne(
             { date: getDayKey() },
             { $inc: { friendshipsCreated: 1 } },
             { upsert: true }
           ).catch(() => {});
 
-          const acceptedPayload = {
+          chatManager.emitToUser(anonId, 'friend:accepted', {
             chatId: session.id,
             friendshipId: String(existing._id),
-            label: makeFriendLabel(existing._id),
-          };
-          chatManager.emitToUser(anonId, 'friend:accepted', acceptedPayload);
-          chatManager.emitToUser(partnerId, 'friend:accepted', acceptedPayload);
+            label: getFriendLabelForUser(existing, anonId),
+            canRename: canUserRenameFriend(existing, anonId),
+          });
+          chatManager.emitToUser(partnerId, 'friend:accepted', {
+            chatId: session.id,
+            friendshipId: String(existing._id),
+            label: getFriendLabelForUser(existing, partnerId),
+            canRename: canUserRenameFriend(existing, partnerId),
+          });
           chatManager.emitToUser(anonId, 'friend:list_updated', {});
           chatManager.emitToUser(partnerId, 'friend:list_updated', {});
-          ack?.({ ok: true, status: 'friends', friendshipId: String(existing._id) });
+          ack?.({
+            ok: true,
+            status: 'friends',
+            friendshipId: String(existing._id),
+            label: getFriendLabelForUser(existing, anonId),
+            canRename: canUserRenameFriend(existing, anonId),
+          });
           return;
         }
 
-        await Friendship.findOneAndUpdate(
+        const savedDoc = await Friendship.findOneAndUpdate(
           { pairKey: pair.pairKey },
           {
             $set: {
@@ -372,12 +411,29 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
             },
           },
           { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
-        );
+        ).lean();
 
         session.friendRequestBy = anonId;
-        chatManager.emitToUser(anonId, 'friend:request_sent', { chatId: session.id });
-        chatManager.emitToUser(partnerId, 'friend:request_received', { chatId: session.id });
-        ack?.({ ok: true, status: 'sent' });
+        session.friendshipId = String(savedDoc._id);
+        const senderLabel = getFriendLabelForUser(savedDoc, anonId);
+        const senderCanRename = canUserRenameFriend(savedDoc, anonId);
+        chatManager.emitToUser(anonId, 'friend:request_sent', {
+          chatId: session.id,
+          friendshipId: String(savedDoc._id),
+          label: senderLabel,
+          canRename: senderCanRename,
+        });
+        chatManager.emitToUser(partnerId, 'friend:request_received', {
+          chatId: session.id,
+          friendshipId: String(savedDoc._id),
+        });
+        ack?.({
+          ok: true,
+          status: 'sent',
+          friendshipId: String(savedDoc._id),
+          label: senderLabel,
+          canRename: senderCanRename,
+        });
       } catch (err) {
         console.error(`[SOCKET] friend:request error: ${err?.message}`);
         ack?.({ ok: false, error: 'Could not send friend request.' });
@@ -424,6 +480,7 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
 
         session.friendAccepted = true;
         session.friendRequestBy = null;
+        session.friendshipId = String(existing._id);
 
         void DailyStats.updateOne(
           { date: getDayKey() },
@@ -431,16 +488,27 @@ export function createSocketServer(httpServer, { chatManager: customChatManager 
           { upsert: true }
         ).catch(() => {});
 
-        const acceptedPayload = {
+        chatManager.emitToUser(anonId, 'friend:accepted', {
           chatId: session.id,
           friendshipId: String(existing._id),
-          label: makeFriendLabel(existing._id),
-        };
-        chatManager.emitToUser(anonId, 'friend:accepted', acceptedPayload);
-        chatManager.emitToUser(partnerId, 'friend:accepted', acceptedPayload);
+          label: getFriendLabelForUser(existing, anonId),
+          canRename: canUserRenameFriend(existing, anonId),
+        });
+        chatManager.emitToUser(partnerId, 'friend:accepted', {
+          chatId: session.id,
+          friendshipId: String(existing._id),
+          label: getFriendLabelForUser(existing, partnerId),
+          canRename: canUserRenameFriend(existing, partnerId),
+        });
         chatManager.emitToUser(anonId, 'friend:list_updated', {});
         chatManager.emitToUser(partnerId, 'friend:list_updated', {});
-        ack?.({ ok: true, accepted: true, friendshipId: String(existing._id) });
+        ack?.({
+          ok: true,
+          accepted: true,
+          friendshipId: String(existing._id),
+          label: getFriendLabelForUser(existing, anonId),
+          canRename: canUserRenameFriend(existing, anonId),
+        });
       } catch (err) {
         console.error(`[SOCKET] friend:request_respond error: ${err?.message}`);
         ack?.({ ok: false, error: 'Could not respond to friend request.' });

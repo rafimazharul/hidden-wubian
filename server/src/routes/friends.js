@@ -2,7 +2,11 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { Block, Friendship } from '../models/index.js';
 import { ensureAnonIdentity, requireGateVerified } from '../middleware/anonIdentity.js';
-import { makeFriendLabel } from '../utils/friendLabel.js';
+import {
+  canUserRenameFriend,
+  getFriendLabelForUser,
+  sanitizeFriendNickname,
+} from '../utils/friendLabel.js';
 
 export function createFriendsRouter({ getChatManager, getFriendInviteManager } = {}) {
   const router = express.Router();
@@ -28,7 +32,8 @@ export function createFriendsRouter({ getChatManager, getFriendInviteManager } =
         const inChat = chatManager ? chatManager.userActiveChat.has(friendId) : false;
         return {
           friendshipId: String(doc._id),
-          label: makeFriendLabel(doc._id),
+          label: getFriendLabelForUser(doc, anonId),
+          canRename: canUserRenameFriend(doc, anonId),
           online,
           inChat,
           friendsSince: doc.acceptedAt || doc.updatedAt || doc.createdAt,
@@ -44,6 +49,60 @@ export function createFriendsRouter({ getChatManager, getFriendInviteManager } =
       return next(err);
     }
   });
+
+  // One-time private nickname rename for a friend (allowed once per user per friendship, pending or accepted)
+  router.post(
+    '/:friendshipId/rename',
+    ensureAnonIdentity,
+    requireGateVerified,
+    async (req, res, next) => {
+      try {
+        const { friendshipId } = req.params;
+        if (!mongoose.isValidObjectId(friendshipId)) {
+          return res.status(400).json({ error: 'Invalid friendship ID.' });
+        }
+
+        const parsed = sanitizeFriendNickname(req.body?.name);
+        if (!parsed.ok) {
+          return res.status(400).json({ error: parsed.error });
+        }
+
+        const doc = await Friendship.findById(friendshipId).lean();
+        if (!doc || (doc.userA !== req.anonId && doc.userB !== req.anonId)) {
+          return res.status(404).json({ error: 'Friendship not found.' });
+        }
+
+        const isA = doc.userA === req.anonId;
+        const flagField = isA ? 'renamedByA' : 'renamedByB';
+        const nameField = isA ? 'nicknameByA' : 'nicknameByB';
+
+        const updated = await Friendship.findOneAndUpdate(
+          { _id: doc._id, [flagField]: { $ne: true } },
+          { $set: { [nameField]: parsed.name, [flagField]: true } },
+          { returnDocument: 'after' }
+        ).lean();
+
+        if (!updated) {
+          return res.status(409).json({
+            error: 'You already saved a custom name for this friend. Rename is allowed once only.',
+          });
+        }
+
+        const chatManager = typeof getChatManager === 'function' ? getChatManager() : null;
+        chatManager?.updatePartnerLabelForUser(req.anonId, friendshipId, parsed.name);
+        chatManager?.emitToUser(req.anonId, 'friend:list_updated', {});
+
+        return res.json({
+          ok: true,
+          friendshipId: String(updated._id),
+          label: parsed.name,
+          canRename: false,
+        });
+      } catch (err) {
+        return next(err);
+      }
+    }
+  );
 
   // Unfriend a friend (verifies ownership strictly on server)
   router.post(

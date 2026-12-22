@@ -38,9 +38,11 @@ export function SocketProvider({ children }) {
     type: 'random',
     friendshipId: null,
     partnerLabel: null,
+    canRename: false,
     sharedInterests: [],
   });
   const [messages, setMessages] = useState([]);
+  const [partnerLastSeenMessageId, setPartnerLastSeenMessageId] = useState(null);
   const [myMessageCount, setMyMessageCount] = useState(0);
   const [partnerMessageCount, setPartnerMessageCount] = useState(0);
   const [friendUnlocked, setFriendUnlocked] = useState(false);
@@ -120,6 +122,7 @@ export function SocketProvider({ children }) {
       setPhase('searching');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setPartnerLastSeenMessageId(null);
       setStatusBanner('');
       setCanSafetyAct(false);
       setSearchInterests(Array.isArray(payload?.interests) ? payload.interests : []);
@@ -135,6 +138,7 @@ export function SocketProvider({ children }) {
       setPhase('idle');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setPartnerLastSeenMessageId(null);
       setStatusBanner('');
       setInterestFallbackActive(false);
     });
@@ -148,9 +152,11 @@ export function SocketProvider({ children }) {
         type: isFriend ? 'friend' : 'random',
         friendshipId: payload?.friendshipId || null,
         partnerLabel: payload?.partnerLabel || null,
+        canRename: false,
         sharedInterests: shared,
       });
       setMessages([]);
+      setPartnerLastSeenMessageId(null);
       setMyMessageCount(0);
       setPartnerMessageCount(0);
       setFriendUnlocked(false);
@@ -180,9 +186,11 @@ export function SocketProvider({ children }) {
         type: isFriend ? 'friend' : 'random',
         friendshipId: payload?.friendshipId || null,
         partnerLabel: payload?.partnerLabel || null,
+        canRename: false,
         sharedInterests: Array.isArray(payload?.sharedInterests) ? payload.sharedInterests : [],
       });
       setMessages(Array.isArray(payload?.messages) ? payload.messages : []);
+      setPartnerLastSeenMessageId(payload?.partnerLastSeenMessageId || null);
       setMyMessageCount(payload?.myMessageCount || 0);
       setPartnerMessageCount(payload?.partnerMessageCount || 0);
       setFriendUnlocked(Boolean(payload?.friendUnlocked));
@@ -220,6 +228,12 @@ export function SocketProvider({ children }) {
       setPartnerTyping(Boolean(isTyping));
     });
 
+    socket.on('chat:seen', ({ lastSeenMessageId }) => {
+      if (typeof lastSeenMessageId === 'string' && lastSeenMessageId) {
+        setPartnerLastSeenMessageId(lastSeenMessageId);
+      }
+    });
+
     socket.on('chat:partner_reconnecting', ({ graceSeconds }) => {
       setPartnerReconnecting(true);
       setPartnerTyping(false);
@@ -242,24 +256,49 @@ export function SocketProvider({ children }) {
 
     socket.on('friend:unlocked', () => {
       setFriendUnlocked(true);
-      setStatusBanner('You both sent 10+ messages! Add Friend is now unlocked.');
+      setStatusBanner('You both sent 5+ messages! Add Friend is now unlocked.');
     });
 
-    socket.on('friend:request_sent', () => {
+    socket.on('friend:request_sent', (payload) => {
       setFriendStatus('sent');
+      if (payload?.friendshipId) {
+        setChatMeta((prev) => ({
+          ...prev,
+          friendshipId: payload.friendshipId,
+          partnerLabel: payload.label || prev.partnerLabel,
+          canRename: Boolean(payload.canRename),
+        }));
+      }
     });
 
-    socket.on('friend:request_received', () => {
+    socket.on('friend:request_received', (payload) => {
       setFriendStatus('received');
+      if (payload?.friendshipId) {
+        setChatMeta((prev) => ({
+          ...prev,
+          friendshipId: payload.friendshipId,
+        }));
+      }
     });
 
     socket.on('friend:request_declined', () => {
       setFriendStatus('none');
+      setChatMeta((prev) => ({
+        ...prev,
+        friendshipId: null,
+        canRename: false,
+      }));
       setStatusBanner('Friend request was declined.');
     });
 
-    socket.on('friend:accepted', ({ label }) => {
+    socket.on('friend:accepted', ({ friendshipId, label, canRename }) => {
       setFriendStatus('friends');
+      setChatMeta((prev) => ({
+        ...prev,
+        friendshipId: friendshipId || prev.friendshipId,
+        partnerLabel: label || prev.partnerLabel,
+        canRename: typeof canRename === 'boolean' ? canRename : prev.canRename,
+      }));
       setStatusBanner(`You are now friends with ${label || 'this WUBian'}! Check your Friends page.`);
       void refreshFriends();
     });
@@ -326,6 +365,11 @@ export function SocketProvider({ children }) {
     socketRef.current?.emit('chat:typing', { isTyping: Boolean(isTyping) });
   }, []);
 
+  const emitSeen = useCallback((messageId) => {
+    if (!messageId) return;
+    socketRef.current?.emit('chat:seen', { messageId });
+  }, []);
+
   const value = {
     socketConnected,
     hasConnectedOnce,
@@ -334,8 +378,10 @@ export function SocketProvider({ children }) {
     phase,
     setPhase,
     chatMeta,
+    setChatMeta,
     messages,
     setMessages,
+    partnerLastSeenMessageId,
     myMessageCount,
     partnerMessageCount,
     friendUnlocked,
@@ -357,6 +403,7 @@ export function SocketProvider({ children }) {
     refreshFriends,
     emitWithAck,
     emitTyping,
+    emitSeen,
   };
 
   return <SocketContext.Provider value={value}>{children}</SocketContext.Provider>;
