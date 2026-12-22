@@ -27,6 +27,7 @@ import { ReportDialog } from '../components/ReportDialog.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
 import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
 import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
+import { renderRichEmojiText } from '../components/GlossyEmoji.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
 
 const MAX_MESSAGE_LENGTH = 500;
@@ -1100,7 +1101,7 @@ export function ChatPage() {
                         Replying to {replyingTo.sender === 'me' ? 'yourself' : partnerName}
                       </span>
                     </div>
-                    <p className="truncate hw-text-muted">{replyingTo.text}</p>
+                    <p className="truncate hw-text-muted">{renderRichEmojiText(replyingTo.text)}</p>
                   </div>
                   <button
                     type="button"

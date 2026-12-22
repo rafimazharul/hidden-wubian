@@ -90,37 +90,37 @@ test('Reactions enforce allowed emoji, 1 per user per message, toggle removal, c
   assert.equal(cm.toggleReaction('uB', msgId, '🚀').ok, false);
 
   // Reject outsider not in the chat
-  assert.equal(cm.toggleReaction('uOutsider', msgId, '❤️').ok, false);
+  assert.equal(cm.toggleReaction('uOutsider', msgId, '💚').ok, false);
 
   // Reject unknown message ID
-  assert.equal(cm.toggleReaction('uB', 'nonexistent_id', '❤️').ok, false);
+  assert.equal(cm.toggleReaction('uB', 'nonexistent_id', '💚').ok, false);
 
-  // Allowed emoji list matches Messenger 6 reactions
-  assert.deepEqual(ALLOWED_REACTIONS, ['❤️', '😂', '😮', '😢', '😡', '👍']);
+  // Allowed emoji list matches 6 glossy reactions (starting with green heart)
+  assert.deepEqual(ALLOWED_REACTIONS, ['💚', '😂', '😮', '😢', '😡', '👍']);
 
-  // uB reacts with ❤️
-  const r1 = cm.toggleReaction('uB', msgId, '❤️');
+  // uB reacts with 💚
+  const r1 = cm.toggleReaction('uB', msgId, '💚');
   assert.equal(r1.ok, true);
-  assert.deepEqual(r1.reactions, [{ emoji: '❤️', count: 1, byMe: true }]);
+  assert.deepEqual(r1.reactions, [{ emoji: '💚', count: 1, byMe: true }]);
 
-  // uA also reacts with ❤️ -> count becomes 2
-  const r2 = cm.toggleReaction('uA', msgId, '❤️');
+  // uA also reacts with 💚 -> count becomes 2
+  const r2 = cm.toggleReaction('uA', msgId, '💚');
   assert.equal(r2.ok, true);
-  assert.deepEqual(r2.reactions, [{ emoji: '❤️', count: 2, byMe: true }]);
+  assert.deepEqual(r2.reactions, [{ emoji: '💚', count: 2, byMe: true }]);
 
-  // uB changes reaction to 😂 -> strictly 1 reaction per user per message (replaces ❤️)
+  // uB changes reaction to 😂 -> strictly 1 reaction per user per message (replaces 💚)
   const r3 = cm.toggleReaction('uB', msgId, '😂');
   assert.equal(r3.ok, true);
   assert.equal(r3.reactions.length, 2);
   assert.ok(r3.reactions.some((r) => r.emoji === '😂' && r.count === 1 && r.byMe === true));
-  assert.ok(r3.reactions.some((r) => r.emoji === '❤️' && r.count === 1 && r.byMe === false));
+  assert.ok(r3.reactions.some((r) => r.emoji === '💚' && r.count === 1 && r.byMe === false));
 
   // uB taps 😂 again -> removes uB's reaction completely
   const r4 = cm.toggleReaction('uB', msgId, '😂');
   assert.equal(r4.ok, true);
-  assert.deepEqual(r4.reactions, [{ emoji: '❤️', count: 1, byMe: false }]);
+  assert.deepEqual(r4.reactions, [{ emoji: '💚', count: 1, byMe: false }]);
 
-  // Reactions NEVER count toward the 10-message friend unlock
+  // Reactions NEVER count toward the 5-message friend unlock
   const session = cm.getActiveSession('uA');
   assert.equal(session.messageCounts.uA, 1);
   assert.equal(session.messageCounts.uB, 0);
@@ -130,7 +130,7 @@ test('Reactions enforce allowed emoji, 1 per user per message, toggle removal, c
   const sB2 = createMockSocket('sB2');
   cm.registerSocket('uB', sB2);
   const resumed = sB2.events.find((e) => e.event === 'chat:resumed');
-  assert.deepEqual(resumed.payload.messages[0].reactions, [{ emoji: '❤️', count: 1, byMe: false }]);
+  assert.deepEqual(resumed.payload.messages[0].reactions, [{ emoji: '💚', count: 1, byMe: false }]);
 });
 
 test('Seen receipts notify partner, reject marking own messages, and survive reconnect', async () => {

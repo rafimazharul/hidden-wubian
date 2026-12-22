@@ -7,7 +7,7 @@ export const INTEREST_FALLBACK_MS = 15 * 1000;
 export const MAX_RECENT_MESSAGES = 20;
 export const MAX_SESSION_MESSAGE_LOOKUP = 150;
 export const MIN_MESSAGES_FOR_FRIEND = 5;
-export const ALLOWED_REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+export const ALLOWED_REACTIONS = ['💚', '😂', '😮', '😢', '😡', '👍'];
 
 const ALLOWED_REACTION_SET = new Set(ALLOWED_REACTIONS);
 const SPAM_WINDOW_MS = 5000;

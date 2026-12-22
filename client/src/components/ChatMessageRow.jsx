@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCheck, Reply, Smile } from 'lucide-react';
+import { GlossyEmoji, renderRichEmojiText } from './GlossyEmoji.jsx';
 
-export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+export const REACTION_EMOJIS = ['💚', '😂', '😮', '😢', '😡', '👍'];
 
 const SWIPE_LOCK_PX = 8;
 const SWIPE_MAX_PX = 56;
@@ -183,14 +184,14 @@ export function ChatMessageRow({
                 }}
                 aria-label={`React with ${emoji}`}
                 aria-pressed={active}
-                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-lg transition-transform hover:scale-125"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full transition-transform hover:scale-125 active:scale-110"
                 style={
                   active
                     ? { backgroundColor: 'var(--hw-surface-muted)' }
                     : undefined
                 }
               >
-                {emoji}
+                <GlossyEmoji emoji={emoji} size={24} decorative />
               </button>
             );
           })}
@@ -260,11 +261,11 @@ export function ChatMessageRow({
               <div className="font-semibold opacity-90">
                 {msg.replyTo.sender === 'me' ? 'You' : partnerName}
               </div>
-              <div className="truncate opacity-80">{msg.replyTo.text}</div>
+              <div className="truncate opacity-80">{renderRichEmojiText(msg.replyTo.text)}</div>
             </button>
           )}
 
-          <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+          <div className="whitespace-pre-wrap break-words">{renderRichEmojiText(msg.text)}</div>
         </div>
 
         {/* Desktop hover & keyboard-focus quick actions (Reply + React) */}
@@ -324,7 +325,7 @@ export function ChatMessageRow({
                 color: 'var(--hw-text)',
               }}
             >
-              <span>{r.emoji}</span>
+              <GlossyEmoji emoji={r.emoji} size={16} decorative />
               {r.count > 1 && <span className="text-[11px] font-semibold">{r.count}</span>}
             </button>
           ))}
