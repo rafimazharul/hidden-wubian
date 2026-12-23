@@ -58,6 +58,9 @@ async function start() {
     console.log(
       `[ADMIN] Config check: hasEmail=${Boolean(env.adminEmail)}, hasHash=${Boolean(env.adminPasswordHash)}, validBcryptPrefix=${env.adminPasswordHash.startsWith('$2')}`
     );
+    console.log(
+      `[VOICE] TURN check: meteredConfigured=${Boolean(env.meteredDomain && env.meteredApiKey)}`
+    );
   });
 
   let shuttingDown = false;

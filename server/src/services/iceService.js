@@ -28,30 +28,38 @@ export async function getIceServers() {
   }
 
   try {
-    const cleanDomain = env.meteredDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    let cleanDomain = env.meteredDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    // Allow users to enter either "myapp" or "myapp.metered.live"
+    if (cleanDomain && !cleanDomain.includes('.')) {
+      cleanDomain = `${cleanDomain}.metered.live`;
+    }
     const url = `https://${cleanDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(env.meteredApiKey)}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 5000);
     timer.unref?.();
 
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
 
     if (!res.ok) {
+      console.error(`[VOICE] Metered TURN fetch failed (status=${res.status}); falling back to STUN.`);
       return FREE_STUN_SERVERS;
     }
 
     const data = await res.json();
     if (!Array.isArray(data) || data.length === 0) {
+      console.error('[VOICE] Metered TURN returned empty server list; falling back to STUN.');
       return FREE_STUN_SERVERS;
     }
 
-    // Keep free STUN first so normal networks connect directly P2P without using free TURN quota
+    // Keep free STUN first so same-network pairs connect directly P2P without using free TURN quota,
+    // while different-network / mobile CGNAT pairs seamlessly relay via Metered TURN (UDP + TCP + 443 TLS)
     const merged = [...FREE_STUN_SERVERS, ...data];
     cachedTurnServers = merged;
     cachedTurnExpiresAt = now + TURN_CACHE_TTL_MS;
     return merged;
-  } catch {
+  } catch (err) {
+    console.error(`[VOICE] Metered TURN fetch error: ${err?.message || 'Unknown'}; falling back to STUN.`);
     return FREE_STUN_SERVERS;
   }
 }

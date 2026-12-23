@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const CONNECTION_WATCHDOG_MS = 15 * 1000;
-const DISCONNECT_GRACE_MS = 5 * 1000;
+const CONNECTION_WATCHDOG_MS = 22 * 1000;
+const DISCONNECT_GRACE_MS = 6 * 1000;
 
 /**
  * Push-to-Talk (Walkie-Talkie) WebRTC P2P Voice hook.
@@ -40,6 +40,8 @@ export function useVoiceWalkieTalkie({
   const remoteStreamRef = useRef(null);
   const micPromiseRef = useRef(null);
   const audioSenderRef = useRef(null);
+  const pcReadyRef = useRef(false);
+  const pendingSignalsRef = useRef([]);
   const pendingIceRef = useRef([]);
   const watchdogRef = useRef(null);
   const disconnectGraceRef = useRef(null);
@@ -153,6 +155,8 @@ export function useVoiceWalkieTalkie({
   const teardownPeer = useCallback(({ keepLocalStream = false } = {}) => {
     clearTimers();
     holdingButtonRef.current = false;
+    pcReadyRef.current = false;
+    pendingSignalsRef.current = [];
     pendingIceRef.current = [];
     floorExpiresAtRef.current = 0;
 
@@ -460,6 +464,44 @@ export function useVoiceWalkieTalkie({
     [unlockAudio, acquireMicrophone, emitWithAck, teardownPeer, showNotice]
   );
 
+  // Process a single WebRTC offer/answer/ice signaling message safely against the active PeerConnection
+  const processVoiceSignal = useCallback(
+    async ({ type, data }) => {
+      const pc = pcRef.current;
+      if (!pc || !data) return;
+      try {
+        if (type === 'offer') {
+          await pc.setRemoteDescription(new window.RTCSessionDescription(data));
+          for (const cand of pendingIceRef.current) {
+            await pc.addIceCandidate(new window.RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await emitWithAck('voice:signal', {
+            type: 'answer',
+            data: { type: answer.type, sdp: answer.sdp },
+          });
+        } else if (type === 'answer') {
+          await pc.setRemoteDescription(new window.RTCSessionDescription(data));
+          for (const cand of pendingIceRef.current) {
+            await pc.addIceCandidate(new window.RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+        } else if (type === 'ice') {
+          if (pc.remoteDescription && pc.remoteDescription.type) {
+            await pc.addIceCandidate(new window.RTCIceCandidate(data)).catch(() => {});
+          } else {
+            pendingIceRef.current.push(data);
+          }
+        }
+      } catch {
+        // Ignore stale signaling packets during teardown
+      }
+    },
+    [emitWithAck]
+  );
+
   // Set up WebRTC PeerConnection once both users consent (server emits voice:started)
   const initializePeerConnection = useCallback(
     async ({ role, iceServers }) => {
@@ -474,6 +516,7 @@ export function useVoiceWalkieTalkie({
 
       const pc = new window.RTCPeerConnection({
         iceServers: Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : [],
+        iceCandidatePoolSize: 2,
       });
       pcRef.current = pc;
 
@@ -577,12 +620,22 @@ export function useVoiceWalkieTalkie({
         }
       };
 
-      // 15s watchdog in case strict firewall silently drops UDP/ICE
+      // 22s watchdog in case strict firewall silently drops ICE / TURN
       watchdogRef.current = setTimeout(() => {
         if (pcRef.current === pc && voiceStateRef.current !== 'active') {
           failNetwork();
         }
       }, CONNECTION_WATCHDOG_MS);
+
+      // Mark peer ready and flush any early signals that arrived while tracks were attaching
+      pcReadyRef.current = true;
+      if (pendingSignalsRef.current.length > 0) {
+        const queued = pendingSignalsRef.current.splice(0);
+        for (const sig of queued) {
+          if (pcRef.current !== pc) break;
+          await processVoiceSignal(sig);
+        }
+      }
 
       // Offerer creates SDP offer
       if (role === 'offerer') {
@@ -598,7 +651,15 @@ export function useVoiceWalkieTalkie({
         }
       }
     },
-    [teardownPeer, acquireMicrophone, emitWithAck, showNotice, stopVoice, syncAudioGating]
+    [
+      teardownPeer,
+      acquireMicrophone,
+      emitWithAck,
+      showNotice,
+      stopVoice,
+      syncAudioGating,
+      processVoiceSignal,
+    ]
   );
 
   // Listen to server voice events
@@ -654,38 +715,16 @@ export function useVoiceWalkieTalkie({
       syncAudioGating();
     };
 
-    const onSignal = async ({ type, data }) => {
-      const pc = pcRef.current;
-      if (!pc || !data) return;
-      try {
-        if (type === 'offer') {
-          await pc.setRemoteDescription(new window.RTCSessionDescription(data));
-          for (const cand of pendingIceRef.current) {
-            await pc.addIceCandidate(new window.RTCIceCandidate(cand)).catch(() => {});
-          }
-          pendingIceRef.current = [];
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          await emitWithAck('voice:signal', {
-            type: 'answer',
-            data: { type: answer.type, sdp: answer.sdp },
-          });
-        } else if (type === 'answer') {
-          await pc.setRemoteDescription(new window.RTCSessionDescription(data));
-          for (const cand of pendingIceRef.current) {
-            await pc.addIceCandidate(new window.RTCIceCandidate(cand)).catch(() => {});
-          }
-          pendingIceRef.current = [];
-        } else if (type === 'ice') {
-          if (pc.remoteDescription && pc.remoteDescription.type) {
-            await pc.addIceCandidate(new window.RTCIceCandidate(data)).catch(() => {});
-          } else {
-            pendingIceRef.current.push(data);
-          }
+    const onSignal = async (signalPayload) => {
+      if (!signalPayload || !signalPayload.data) return;
+      if (!pcRef.current || !pcReadyRef.current) {
+        // Buffer early offer/ICE if remote side sent faster than local peer finished attaching tracks
+        if (pendingSignalsRef.current.length < 60) {
+          pendingSignalsRef.current.push(signalPayload);
         }
-      } catch {
-        // Ignore stale signaling packets during teardown
+        return;
       }
+      await processVoiceSignal(signalPayload);
     };
 
     const onStopped = ({ reason } = {}) => {
@@ -721,7 +760,14 @@ export function useVoiceWalkieTalkie({
       socket.off('voice:signal', onSignal);
       socket.off('voice:stopped', onStopped);
     };
-  }, [socket, teardownPeer, initializePeerConnection, emitWithAck, showNotice, syncAudioGating]);
+  }, [
+    socket,
+    teardownPeer,
+    initializePeerConnection,
+    processVoiceSignal,
+    showNotice,
+    syncAudioGating,
+  ]);
 
   // Reset voice completely whenever chat ends or switches to a new chat (fresh consent required!)
   useEffect(() => {
