@@ -126,7 +126,7 @@ export function LandingPage() {
           </span>
           <h2 className="mt-3.5 text-sm font-bold">Interests or Random</h2>
           <p className="mt-1 text-xs leading-relaxed hw-text-muted">
-            Add up to 3 interests or jump right into random chat with automatic 15-second fallback.
+            Add up to 5 interests or departments, or jump into random chat with 15-second fallback.
           </p>
         </article>
 

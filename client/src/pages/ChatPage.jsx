@@ -45,26 +45,40 @@ import { useVoiceWalkieTalkie } from '../hooks/useVoiceWalkieTalkie.js';
 import { deleteFriendHistory } from '../storage/chatHistoryDb.js';
 
 const MAX_MESSAGE_LENGTH = 500;
-const MAX_INTERESTS = 3;
+const MAX_INTERESTS = 5;
 const MIN_MESSAGES_FOR_FRIEND = 5;
-const CAMPUS_INTEREST_CHIPS = [
-  { tag: 'cse', label: 'CSE', icon: '🎓' },
+const DEPARTMENT_CHIPS = [
+  { tag: 'cse', label: 'CSE', icon: '💻' },
+  { tag: 'eee', label: 'EEE', icon: '⚡' },
   { tag: 'bba', label: 'BBA', icon: '📊' },
-  { tag: 'coding', label: 'Tech & Coding', icon: '💻' },
-  { tag: 'cricket', label: 'Cricket', icon: '🏏' },
+  { tag: 'civil', label: 'Civil', icon: '🏗️' },
+  { tag: 'mechanical', label: 'Mechanical', icon: '⚙️' },
+  { tag: 'mechatronics', label: 'Mechatronics', icon: '🤖' },
+  { tag: 'automobile', label: 'Automobile', icon: '🚗' },
+  { tag: 'textile', label: 'Textile', icon: '🧵' },
+  { tag: 'pharmacy', label: 'Pharmacy', icon: '💊' },
+  { tag: 'architecture', label: 'Architecture', icon: '📐' },
+  { tag: 'biomedical', label: 'Biomedical', icon: '🧬' },
+  { tag: 'english', label: 'English', icon: '📖' },
+  { tag: 'law', label: 'Law', icon: '⚖️' },
+  { tag: 'journalism', label: 'Journalism', icon: '📰' },
+];
+const INTEREST_CHIPS = [
+  { tag: 'coding', label: 'Tech & Coding', icon: '🧑‍💻' },
   { tag: 'football', label: 'Football', icon: '⚽' },
   { tag: 'gaming', label: 'Gaming', icon: '🎮' },
   { tag: 'music', label: 'Music & Bands', icon: '🎵' },
   { tag: 'movies', label: 'Movies & Series', icon: '🎬' },
-  { tag: 'anime', label: 'Anime', icon: '🎌' },
   { tag: 'adda', label: 'Campus Adda', icon: '☕' },
-  { tag: 'late-night', label: 'Late Night Talks', icon: '🌙' },
-  { tag: 'memes', label: 'Memes & Fun', icon: '😂' },
   { tag: 'books', label: 'Books & Study', icon: '📚' },
   { tag: 'food', label: 'Food & Hangout', icon: '🍜' },
   { tag: 'freelance', label: 'Career & Freelance', icon: '💼' },
   { tag: 'photography', label: 'Photography', icon: '📸' },
 ];
+const ALL_PRESET_TAGS = new Set([
+  ...DEPARTMENT_CHIPS.map((c) => c.tag),
+  ...INTEREST_CHIPS.map((c) => c.tag),
+]);
 
 export function ChatPage() {
   const { session, refreshSession } = useSession();
@@ -1377,9 +1391,9 @@ export function ChatPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex items-center justify-between gap-2">
+            <div className="mt-4 flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider hw-text-muted">
-                Campus Interests
+                Departments
               </span>
               <span
                 className="text-xs font-bold"
@@ -1389,9 +1403,9 @@ export function ChatPage() {
               </span>
             </div>
 
-            {/* Tactile selectable glass interest chips */}
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {CAMPUS_INTEREST_CHIPS.map((chip) => {
+            {/* WUB Department chips */}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {DEPARTMENT_CHIPS.map((chip) => {
                 const selected = interests.includes(chip.tag);
                 const maxedOut = !selected && interests.length >= MAX_INTERESTS;
                 return (
@@ -1401,7 +1415,7 @@ export function ChatPage() {
                     disabled={maxedOut}
                     onClick={() => (selected ? removeInterest(chip.tag) : addInterest(chip.tag))}
                     aria-pressed={selected}
-                    className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs sm:text-[13px] font-semibold transition-all active:scale-95 ${
+                    className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-all active:scale-95 ${
                       maxedOut ? 'cursor-not-allowed opacity-40' : 'hover:opacity-90'
                     }`}
                     style={
@@ -1419,25 +1433,71 @@ export function ChatPage() {
                           }
                     }
                   >
-                    <span aria-hidden="true" className="text-sm leading-none">
+                    <span aria-hidden="true" className="text-xs leading-none">
                       {chip.icon}
                     </span>
                     <span>{chip.label}</span>
-                    {selected && <Check size={13} aria-hidden="true" />}
+                    {selected && <Check size={12} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-4">
+              <span className="text-[11px] font-bold uppercase tracking-wider hw-text-muted">
+                Interests
+              </span>
+            </div>
+
+            {/* Tactile selectable glass interest chips */}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {INTEREST_CHIPS.map((chip) => {
+                const selected = interests.includes(chip.tag);
+                const maxedOut = !selected && interests.length >= MAX_INTERESTS;
+                return (
+                  <button
+                    key={chip.tag}
+                    type="button"
+                    disabled={maxedOut}
+                    onClick={() => (selected ? removeInterest(chip.tag) : addInterest(chip.tag))}
+                    aria-pressed={selected}
+                    className={`inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-all active:scale-95 ${
+                      maxedOut ? 'cursor-not-allowed opacity-40' : 'hover:opacity-90'
+                    }`}
+                    style={
+                      selected
+                        ? {
+                            borderColor: 'var(--hw-accent)',
+                            backgroundColor: 'var(--hw-surface-muted)',
+                            color: 'var(--hw-accent)',
+                            boxShadow: '0 0 0 1px var(--hw-accent)',
+                          }
+                        : {
+                            borderColor: 'var(--hw-border)',
+                            backgroundColor: 'var(--hw-surface-muted)',
+                            color: 'var(--hw-text)',
+                          }
+                    }
+                  >
+                    <span aria-hidden="true" className="text-xs leading-none">
+                      {chip.icon}
+                    </span>
+                    <span>{chip.label}</span>
+                    {selected && <Check size={12} aria-hidden="true" />}
                   </button>
                 );
               })}
 
-              {/* Any custom-typed tags not in the preset chip list */}
+              {/* Any custom-typed tags not in the preset chip lists */}
               {interests
-                .filter((tag) => !CAMPUS_INTEREST_CHIPS.some((c) => c.tag === tag))
+                .filter((tag) => !ALL_PRESET_TAGS.has(tag))
                 .map((tag) => (
                   <button
                     key={tag}
                     type="button"
                     onClick={() => removeInterest(tag)}
                     aria-pressed="true"
-                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all active:scale-95"
+                    className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-all active:scale-95"
                     style={{
                       borderColor: 'var(--hw-accent)',
                       backgroundColor: 'var(--hw-surface-muted)',
@@ -1446,7 +1506,7 @@ export function ChatPage() {
                     }}
                   >
                     <span>#{tag}</span>
-                    <X size={13} aria-hidden="true" />
+                    <X size={12} aria-hidden="true" />
                   </button>
                 ))}
             </div>

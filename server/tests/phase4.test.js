@@ -40,9 +40,17 @@ function makeSignedCookie(anonId, secret) {
   return `${ANON_COOKIE_NAME}=${encodeURIComponent(`s:${anonId}.${sig}`)}`;
 }
 
-test('sanitizeInterests enforces max 3 tags, deduplicates, lowercases, and supports Bangla', () => {
-  const cleaned = sanitizeInterests(['  CSE ', 'cse', 'Cricket!', 'সংগীত', 'ExtraTagIgnored']);
-  assert.deepEqual(cleaned, ['cse', 'cricket', 'সংগীত']);
+test('sanitizeInterests enforces max 5 tags, deduplicates, lowercases, and supports Bangla', () => {
+  const cleaned = sanitizeInterests([
+    '  CSE ',
+    'cse',
+    'Football!',
+    'সংগীত',
+    'EEE',
+    'Law',
+    'ExtraTagIgnored',
+  ]);
+  assert.deepEqual(cleaned, ['cse', 'football', 'সংগীত', 'eee', 'law']);
 });
 
 test('ChatManager prioritizes shared interests and falls back to random after timeout', async () => {

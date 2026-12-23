@@ -1,4 +1,4 @@
-export const MAX_INTERESTS = 3;
+export const MAX_INTERESTS = 5;
 export const MAX_INTEREST_LENGTH = 24;
 
 // Allow letters (including Bangla), numbers, spaces, and hyphens
