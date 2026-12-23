@@ -125,6 +125,7 @@ export function ChatPage() {
 
   const [draft, setDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMsg, setEditingMsg] = useState(null);
   const [openPickerMsgId, setOpenPickerMsgId] = useState(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [interests, setInterests] = useState([]);
@@ -186,6 +187,7 @@ export function ChatPage() {
     setRenameError('');
     lastMarkedSeenRef.current = null;
     setReplyingTo(null);
+    setEditingMsg(null);
     setOpenPickerMsgId(null);
   }, [phase, chatMeta.chatId]);
 
@@ -343,6 +345,7 @@ export function ChatPage() {
   async function handleEndChat() {
     stopTypingSignal();
     setReplyingTo(null);
+    setEditingMsg(null);
     await voice.stopVoice('ended');
     await emitWithAck('chat:end', {});
   }
@@ -366,6 +369,7 @@ export function ChatPage() {
     }
     setMessages([]);
     setReplyingTo(null);
+    setEditingMsg(null);
     setOpenPickerMsgId(null);
     setStatusBanner('');
   }
@@ -484,6 +488,7 @@ export function ChatPage() {
       setPhase('ended');
       setCanSafetyAct(false);
       setReplyingTo(null);
+      setEditingMsg(null);
       setStatusBanner('Chat ended and user blocked.');
       setBlockDialogOpen(true);
     } catch {
@@ -494,6 +499,7 @@ export function ChatPage() {
   }
 
   function handleSelectReply(msg) {
+    setEditingMsg(null);
     setReplyingTo({
       id: msg.id,
       sender: msg.sender,
@@ -501,6 +507,31 @@ export function ChatPage() {
     });
     setOpenPickerMsgId(null);
     inputRef.current?.focus();
+  }
+
+  function handleStartEdit(msg) {
+    if (phase !== 'chatting' || msg.sender !== 'me') return;
+    setReplyingTo(null);
+    setOpenPickerMsgId(null);
+    setInputError('');
+    setEditingMsg({
+      id: msg.id,
+      originalText: msg.text,
+    });
+    setDraft(msg.text);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  }
+
+  function handleCancelEdit() {
+    setEditingMsg(null);
+    setDraft('');
+    setInputError('');
   }
 
   async function handleReact(messageId, emoji) {
@@ -574,6 +605,38 @@ export function ChatPage() {
     }
     const pendingText = draft;
     const pendingReply = replyingTo;
+    const pendingEdit = editingMsg;
+
+    if (pendingEdit) {
+      setInputError('');
+      setModerationWarning('');
+      if (trimmed === pendingEdit.originalText.trim()) {
+        setEditingMsg(null);
+        setDraft('');
+        return;
+      }
+
+      setDraft('');
+      setEditingMsg(null);
+
+      const res = await emitWithAck('chat:edit', {
+        messageId: pendingEdit.id,
+        text: trimmed,
+      });
+      if (res && !res.ok) {
+        if (res.moderated || res.restricted) {
+          setModerationWarning(
+            res.error || 'Edited message was blocked by our moderation filter.'
+          );
+        } else {
+          setInputError(res.error || 'Message could not be edited.');
+          setEditingMsg(pendingEdit);
+          setDraft(pendingText);
+        }
+      }
+      return;
+    }
+
     setDraft('');
     setReplyingTo(null);
     setInputError('');
@@ -1020,6 +1083,20 @@ export function ChatPage() {
                   </Link>
 
                   <ThemeToggle variant="menu" />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      window.dispatchEvent(new Event('hw:open-feedback'));
+                    }}
+                    className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-opacity hover:opacity-80"
+                    style={{ color: 'var(--hw-text)' }}
+                  >
+                    <MessageSquareText size={16} aria-hidden="true" />
+                    <span>Feedback</span>
+                  </button>
                 </div>
               )}
             </div>
@@ -1651,6 +1728,7 @@ export function ChatPage() {
                 onOpenPicker={(id) => setOpenPickerMsgId(id)}
                 onClosePicker={() => setOpenPickerMsgId(null)}
                 onReply={handleSelectReply}
+                onEdit={handleStartEdit}
                 onReact={handleReact}
                 onScrollToMessage={handleScrollToMessage}
               />
@@ -1703,8 +1781,40 @@ export function ChatPage() {
               onSubmit={handleSendMessage}
               className="hw-glass-input shrink-0 rounded-[22px] p-2 sm:p-2.5"
             >
+              {/* Editing message preview above input */}
+              {editingMsg && (
+                <div
+                  className="hw-pop-in mb-1.5 flex items-center justify-between gap-2 rounded-2xl border-l-3 px-3 py-1.5 text-xs"
+                  style={{
+                    borderLeftColor: 'var(--hw-accent)',
+                    backgroundColor: 'var(--hw-surface-muted)',
+                  }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className="flex items-center gap-1 font-semibold"
+                      style={{ color: 'var(--hw-accent)' }}
+                    >
+                      <Pencil size={12} aria-hidden="true" />
+                      <span>Editing message</span>
+                    </div>
+                    <p className="truncate hw-text-muted">
+                      {renderRichEmojiText(editingMsg.originalText)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    aria-label="Cancel edit"
+                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full hw-text-muted hover:opacity-80"
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
               {/* Quoted reply preview above input */}
-              {replyingTo && (
+              {replyingTo && !editingMsg && (
                 <div
                   className="hw-pop-in mb-1.5 flex items-center justify-between gap-2 rounded-2xl border-l-3 px-3 py-1.5 text-xs"
                   style={{
@@ -1789,7 +1899,7 @@ export function ChatPage() {
                     onBlur={() => setComposerFocused(false)}
                     onChange={(e) => handleDraftChange(e.target.value)}
                     onKeyDown={handleComposerKeyDown}
-                    placeholder="Message..."
+                    placeholder={editingMsg ? 'Edit message...' : 'Message...'}
                     enterKeyHint="send"
                     className="hw-input block w-full resize-none rounded-2xl border px-3.5 py-2.5"
                     style={{ minHeight: '44px' }}
@@ -1799,18 +1909,22 @@ export function ChatPage() {
                   type="submit"
                   onMouseDown={(e) => e.preventDefault()}
                   aria-disabled={!socketConnected || draft.trim().length === 0}
-                  aria-label="Send message"
+                  aria-label={editingMsg ? 'Save edited message' : 'Send message'}
                   className={`hw-btn-primary inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl transition-opacity ${
                     !socketConnected || draft.trim().length === 0 ? 'opacity-45' : ''
                   }`}
                 >
-                  <Send size={17} aria-hidden="true" />
+                  {editingMsg ? (
+                    <Check size={18} aria-hidden="true" />
+                  ) : (
+                    <Send size={17} aria-hidden="true" />
+                  )}
                 </button>
               </div>
 
               {!composerFocused && (
                 <div className="mt-1 flex items-center justify-between px-1 text-[11px] hw-text-muted">
-                  <span>Swipe to reply · Tap a message to react</span>
+                  <span>Swipe to reply · Tap a message to react or edit</span>
                   <span>
                     {draft.length}/{MAX_MESSAGE_LENGTH}
                   </span>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCheck, Reply, Smile } from 'lucide-react';
+import { CheckCheck, Pencil, Reply, Smile } from 'lucide-react';
 import { GlossyEmoji, renderRichEmojiText } from './GlossyEmoji.jsx';
 
 export const REACTION_EMOJIS = ['💚', '😂', '😮', '😢', '😡', '👍'];
@@ -35,6 +35,7 @@ export function ChatMessageRow({
   onOpenPicker,
   onClosePicker,
   onReply,
+  onEdit,
   onReact,
   onScrollToMessage,
 }) {
@@ -195,6 +196,28 @@ export function ChatMessageRow({
               </button>
             );
           })}
+          {isMe && onEdit && (
+            <>
+              <span
+                aria-hidden="true"
+                className="mx-0.5 h-5 w-px shrink-0"
+                style={{ backgroundColor: 'var(--hw-border)' }}
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClosePicker();
+                  onEdit(msg);
+                }}
+                aria-label="Edit message"
+                title="Edit"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full hw-text-muted transition-transform hover:scale-110 active:scale-95"
+              >
+                <Pencil size={16} aria-hidden="true" />
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -295,6 +318,20 @@ export function ChatMessageRow({
             >
               <Reply size={14} aria-hidden="true" />
             </button>
+            {isMe && onEdit && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEdit(msg);
+                }}
+                aria-label="Edit message"
+                title="Edit"
+                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full hw-surface-muted hw-text-muted transition-opacity hover:opacity-90"
+              >
+                <Pencil size={13} aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -335,6 +372,7 @@ export function ChatMessageRow({
       <span className="mt-0.5 inline-flex items-center gap-1 px-1.5 text-[11px] hw-text-muted">
         <span>
           {isMe ? 'You' : partnerName} · {formatTime(msg.sentAt)}
+          {msg.edited ? ' · Edited' : ''}
         </span>
         {isMe && isSeen && (
           <span

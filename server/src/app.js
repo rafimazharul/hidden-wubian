@@ -13,6 +13,7 @@ import { getClientIp } from './utils/clientIp.js';
 import { createGateRouter } from './routes/gate.js';
 import { createSafetyRouter } from './routes/safety.js';
 import { createFriendsRouter } from './routes/friends.js';
+import { createFeedbackRouter } from './routes/feedback.js';
 import { createAdminRouter } from './routes/admin.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -29,6 +30,7 @@ export function createApp({
   adminAuthManager,
   gateRateLimitMax,
   reportRateLimitMax,
+  feedbackRateLimitMax,
   adminLoginRateLimitMax,
   maxNewIdentitiesPerIp,
   maxRssBytes = DEFAULT_MAX_RSS_BYTES,
@@ -197,6 +199,9 @@ export function createApp({
 
   // Friends routes
   app.use('/api/friends', createFriendsRouter({ getChatManager, getFriendInviteManager }));
+
+  // Public anonymous user feedback route
+  app.use('/api/feedback', createFeedbackRouter({ feedbackRateLimitMax }));
 
   // Hidden Admin API (all routes protected by session auth + CSRF)
   app.use(

@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Check, X, MessageSquareText } from 'lucide-react';
 import { BrandLogo } from './BrandLogo.jsx';
-import { GlossyEmoji } from './GlossyEmoji.jsx';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { SaveFriendChatDialog } from './SaveFriendChatDialog.jsx';
+import { FeedbackDialog } from './FeedbackDialog.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { usePageMeta } from '../hooks/usePageMeta.js';
 
@@ -18,6 +18,14 @@ export function Layout({ children }) {
   const isArchiveRoute = location.pathname.startsWith('/archive');
   const isMobileActiveChat = isChatRoute && phase === 'chatting';
   const [iosViewport, setIosViewport] = useState(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onOpenFeedback = () => setFeedbackOpen(true);
+    window.addEventListener('hw:open-feedback', onOpenFeedback);
+    return () => window.removeEventListener('hw:open-feedback', onOpenFeedback);
+  }, []);
 
   // Android Chrome handles keyboard cleanly via interactive-widget=resizes-content + inset-0.
   // Only apply visualViewport top/height when visualViewport diverges from layout viewport (iOS Safari).
@@ -125,10 +133,10 @@ export function Layout({ children }) {
                   About
                 </NavLink>
                 <NavLink
-                  to="/rules"
-                  className={`${navClass({ isActive: location.pathname === '/rules' })} hidden sm:inline-block`}
+                  to="/faq"
+                  className={`${navClass({ isActive: location.pathname === '/faq' || location.pathname === '/rules' })} hidden sm:inline-block`}
                 >
-                  Rules
+                  FAQ
                 </NavLink>
                 <NavLink
                   to="/privacy"
@@ -188,30 +196,36 @@ export function Layout({ children }) {
                 <Link to="/about" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   About
                 </Link>
-                <Link to="/rules" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
-                  Community Rules
+                <Link to="/faq" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
+                  Help
                 </Link>
                 <Link to="/privacy" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   Privacy Policy
                 </Link>
-                <span className="inline-flex items-center gap-1">
-                  <span>Developed with</span>
-                  <GlossyEmoji emoji="💚" size={14} decorative />
-                  <span>by</span>
+                <button
+                  type="button"
+                  onClick={() => setFeedbackOpen(true)}
+                  className="cursor-pointer bg-transparent p-0 text-xs underline-offset-4 hover:underline"
+                  style={{ color: 'inherit' }}
+                >
+                  Feedback
+                </button>
+                <span>
+                  Developed by{' '}
                   <a
                     href="https://github.com/rafimazharul"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-semibold underline underline-offset-4 hover:opacity-80"
-                    style={{ color: 'var(--hw-accent)' }}
+                    className="underline-offset-4 hover:underline"
+                    style={{ color: 'inherit' }}
                   >
-                    Rafi
+                    @rafimazharul
                   </a>
                 </span>
                 <Link
                   to="/archive"
                   rel="nofollow"
-                  className="text-[11px] opacity-55 underline-offset-4 transition-opacity hover:opacity-90 hover:underline"
+                  className="opacity-55 underline-offset-4 transition-opacity hover:opacity-90 hover:underline"
                   style={{ color: 'inherit' }}
                 >
                   Archive
@@ -223,11 +237,14 @@ export function Layout({ children }) {
       )}
 
       {!isArchiveRoute && (
-        <SaveFriendChatDialog
-          open={Boolean(savePromptFriend)}
-          friendLabel={savePromptFriend?.label}
-          onChoose={(shouldSave) => void respondSaveFriendChat(shouldSave)}
-        />
+        <>
+          <SaveFriendChatDialog
+            open={Boolean(savePromptFriend)}
+            friendLabel={savePromptFriend?.label}
+            onChoose={(shouldSave) => void respondSaveFriendChat(shouldSave)}
+          />
+          <FeedbackDialog open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+        </>
       )}
     </div>
   );

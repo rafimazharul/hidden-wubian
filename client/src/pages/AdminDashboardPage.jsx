@@ -12,12 +12,15 @@ import {
   CheckCircle2,
   AlertCircle,
   Loader2,
+  MessageSquarePlus,
+  Trash2,
 } from 'lucide-react';
 import { AnalyticsTrendChart } from '../components/AnalyticsTrendChart.jsx';
 
 const TABS = [
   { id: 'overview', label: 'Overview & Traffic', icon: BarChart3 },
   { id: 'reports', label: 'Reports', icon: ShieldAlert },
+  { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus },
   { id: 'bans', label: 'Bans & Blocks', icon: Ban },
   { id: 'controls', label: 'Site & Moderation', icon: Settings },
   { id: 'audit', label: 'Audit Log', icon: ScrollText },
@@ -54,6 +57,8 @@ export function AdminDashboardPage() {
   const [evidenceModal, setEvidenceModal] = useState(null);
   const [bannedUsers, setBannedUsers] = useState([]);
   const [userBlocks, setUserBlocks] = useState([]);
+  const [feedbackItems, setFeedbackItems] = useState([]);
+  const [feedbackFilter, setFeedbackFilter] = useState('all');
   const [auditLogs, setAuditLogs] = useState([]);
 
   // Controlled form state for Site & Moderation Controls
@@ -99,13 +104,14 @@ export function AdminDashboardPage() {
   );
 
   const loadAll = useCallback(
-    async (statusFilter = reportFilter) => {
+    async (statusFilter = reportFilter, fbFilter = feedbackFilter) => {
       setRefreshing(true);
       try {
-        const [ov, an, rep, ban, blk, aud] = await Promise.all([
+        const [ov, an, rep, fb, ban, blk, aud] = await Promise.all([
           adminFetch('/api/admin/overview'),
           adminFetch('/api/admin/analytics'),
           adminFetch(`/api/admin/reports?status=${encodeURIComponent(statusFilter)}`),
+          adminFetch(`/api/admin/feedback?status=${encodeURIComponent(fbFilter)}`),
           adminFetch('/api/admin/users/banned'),
           adminFetch('/api/admin/blocks'),
           adminFetch('/api/admin/audit-logs'),
@@ -134,6 +140,7 @@ export function AdminDashboardPage() {
         }
         if (an.ok) setAnalytics(an.data);
         if (rep.ok) setReports(rep.data.reports || []);
+        if (fb.ok) setFeedbackItems(fb.data.feedback || []);
         if (ban.ok) setBannedUsers(ban.data.users || []);
         if (blk.ok) setUserBlocks(blk.data.blocks || []);
         if (aud.ok) setAuditLogs(aud.data.logs || []);
@@ -141,7 +148,7 @@ export function AdminDashboardPage() {
         setRefreshing(false);
       }
     },
-    [adminFetch, reportFilter]
+    [adminFetch, reportFilter, feedbackFilter]
   );
 
   useEffect(() => {
@@ -171,9 +178,9 @@ export function AdminDashboardPage() {
 
   useEffect(() => {
     if (!auth.loading && auth.csrfToken) {
-      void loadAll(reportFilter);
+      void loadAll(reportFilter, feedbackFilter);
     }
-  }, [auth.loading, auth.csrfToken, reportFilter, loadAll]);
+  }, [auth.loading, auth.csrfToken, reportFilter, feedbackFilter, loadAll]);
 
   async function handleLogout() {
     await adminFetch('/api/admin/logout', { method: 'POST', body: {} });
@@ -241,6 +248,34 @@ export function AdminDashboardPage() {
       await loadAll();
     } else {
       flash('error', res.data?.error || 'Could not remove block.');
+    }
+  }
+
+  async function handleUpdateFeedbackStatus(feedbackId, status) {
+    const res = await adminFetch(
+      `/api/admin/feedback/${encodeURIComponent(feedbackId)}/status`,
+      {
+        method: 'POST',
+        body: { status },
+      }
+    );
+    if (res.ok) {
+      flash('ok', `Feedback marked as ${status}.`);
+      await loadAll();
+    } else {
+      flash('error', res.data?.error || 'Could not update feedback status.');
+    }
+  }
+
+  async function handleDeleteFeedback(feedbackId) {
+    const res = await adminFetch(`/api/admin/feedback/${encodeURIComponent(feedbackId)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      flash('ok', 'Feedback deleted.');
+      await loadAll();
+    } else {
+      flash('error', res.data?.error || 'Could not delete feedback.');
     }
   }
 
@@ -439,6 +474,14 @@ export function AdminDashboardPage() {
                   {overview.openReports}
                 </span>
               )}
+              {t.id === 'feedback' && (overview?.newFeedbackCount || 0) > 0 && (
+                <span
+                  className="ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                  style={{ backgroundColor: 'var(--hw-accent)', color: 'var(--hw-accent-contrast)' }}
+                >
+                  {overview.newFeedbackCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -456,6 +499,7 @@ export function AdminDashboardPage() {
               { label: 'Total Chats', value: overview?.chatsTotal ?? 0 },
               { label: 'Friendships', value: overview?.friendshipsTotal ?? 0 },
               { label: 'Open Reports', value: overview?.openReports ?? 0 },
+              { label: 'New Feedback', value: overview?.newFeedbackCount ?? 0, accent: (overview?.newFeedbackCount || 0) > 0 },
               { label: 'Banned Sessions', value: overview?.bannedUsersCount ?? 0 },
             ].map((card) => (
               <div key={card.label} className="hw-glass rounded-3xl p-4">
@@ -630,6 +674,104 @@ export function AdminDashboardPage() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 2B: User Feedback */}
+      {activeTab === 'feedback' && (
+        <section className="hw-glass rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold">User Feedback ({feedbackItems.length})</h2>
+              <p className="text-xs hw-text-muted">
+                Anonymous feedback submitted by students from the site.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 rounded-full hw-surface-muted p-1">
+              {['all', 'new', 'read', 'resolved'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFeedbackFilter(st)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-xs font-semibold capitalize ${
+                    feedbackFilter === st ? 'hw-btn-primary' : 'hw-text-muted'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {feedbackItems.length === 0 ? (
+            <div className="hw-surface-muted rounded-2xl p-6 text-center text-sm hw-text-muted">
+              No {feedbackFilter === 'all' ? '' : feedbackFilter} feedback yet.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {feedbackItems.map((fb) => (
+                <div
+                  key={fb.id}
+                  className="hw-surface-muted flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-start sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1 space-y-1.5 text-xs sm:text-sm">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase hw-glass">
+                        {fb.category}
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize hw-glass"
+                        style={fb.status === 'new' ? { color: 'var(--hw-accent)' } : undefined}
+                      >
+                        {fb.status}
+                      </span>
+                      {fb.page && (
+                        <span className="font-mono text-[11px] hw-text-muted">{fb.page}</span>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                      {fb.message}
+                    </p>
+                    <p className="text-[11px] hw-text-muted">
+                      From: <code>{fb.anonId}</code> · {formatDateTime(fb.createdAt)}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {fb.status === 'new' && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateFeedbackStatus(fb.id, 'read')}
+                        className="min-h-8 cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold"
+                        style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                      >
+                        Mark Read
+                      </button>
+                    )}
+                    {fb.status !== 'resolved' && (
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateFeedbackStatus(fb.id, 'resolved')}
+                        className="hw-btn-primary min-h-8 cursor-pointer rounded-full px-3 py-1 text-xs font-bold"
+                      >
+                        Resolve
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteFeedback(fb.id)}
+                      aria-label="Delete feedback"
+                      className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold"
+                      style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>

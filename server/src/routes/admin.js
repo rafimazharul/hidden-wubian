@@ -7,6 +7,8 @@ import {
   AnonUser,
   Block,
   DailyStats,
+  Feedback,
+  FEEDBACK_STATUSES,
   Friendship,
   PeriodStats,
   Report,
@@ -72,6 +74,10 @@ const announcementSchema = z.object({
 
 const voiceConfigSchema = z.object({
   voiceEnabled: z.boolean(),
+});
+
+const feedbackStatusSchema = z.object({
+  status: z.enum(FEEDBACK_STATUSES),
 });
 
 const moderationWordsSchema = z.object({
@@ -198,6 +204,8 @@ export function createAdminRouter({
         totalReports,
         bannedUsersCount,
         blocksCount,
+        newFeedbackCount,
+        totalFeedbackCount,
         siteConfig,
       ] = await Promise.all([
         DailyStats.findOne({ date: todayKey }).lean(),
@@ -209,6 +217,8 @@ export function createAdminRouter({
         Report.countDocuments({}),
         AnonUser.countDocuments({ banned: true }),
         Block.countDocuments({}),
+        Feedback.countDocuments({ status: 'new' }),
+        Feedback.countDocuments({}),
         SiteConfig.findById('global')
           .select(
             'campusQuestion campusQuestions.prompt campusQuestions.options maintenanceMode maintenanceMessage announcement voiceEnabled blockedWords -_id'
@@ -225,6 +235,8 @@ export function createAdminRouter({
         totalReports,
         bannedUsersCount,
         blocksCount,
+        newFeedbackCount,
+        totalFeedbackCount,
         config: {
           campusQuestion: siteConfig?.campusQuestion || '',
           campusQuestions: Array.isArray(siteConfig?.campusQuestions)
@@ -553,6 +565,78 @@ export function createAdminRouter({
       );
 
       return res.json({ ok: true, removed: true, id: String(deleted._id) });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // List user feedback submissions (newest first)
+  router.get('/feedback', async (req, res, next) => {
+    try {
+      const statusFilter = String(req.query.status || 'all');
+      const query = FEEDBACK_STATUSES.includes(statusFilter) ? { status: statusFilter } : {};
+      const items = await Feedback.find(query).sort({ createdAt: -1 }).limit(100).lean();
+
+      return res.json({
+        feedback: items.map((f) => ({
+          id: String(f._id),
+          anonId: f.anonId,
+          category: f.category,
+          message: f.message,
+          page: f.page || '',
+          status: f.status,
+          createdAt: f.createdAt,
+        })),
+      });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Update feedback status (new / read / resolved)
+  router.post('/feedback/:feedbackId/status', async (req, res, next) => {
+    try {
+      const { feedbackId } = req.params;
+      if (!mongoose.isValidObjectId(feedbackId)) {
+        return res.status(400).json({ error: 'Invalid feedback ID.' });
+      }
+      const parsed = feedbackStatusSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid feedback status.' });
+      }
+
+      const updated = await Feedback.findByIdAndUpdate(
+        feedbackId,
+        { $set: { status: parsed.data.status } },
+        { returnDocument: 'after' }
+      ).lean();
+
+      if (!updated) {
+        return res.status(404).json({ error: 'Feedback not found.' });
+      }
+
+      await writeAudit('UPDATE_FEEDBACK_STATUS', String(updated._id), `Marked ${updated.status}`);
+      return res.json({ ok: true, id: String(updated._id), status: updated.status });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Delete a feedback entry
+  router.delete('/feedback/:feedbackId', async (req, res, next) => {
+    try {
+      const { feedbackId } = req.params;
+      if (!mongoose.isValidObjectId(feedbackId)) {
+        return res.status(400).json({ error: 'Invalid feedback ID.' });
+      }
+
+      const deleted = await Feedback.findByIdAndDelete(feedbackId).lean();
+      if (!deleted) {
+        return res.status(404).json({ error: 'Feedback not found.' });
+      }
+
+      await writeAudit('DELETE_FEEDBACK', String(deleted._id), `Deleted ${deleted.category} feedback`);
+      return res.json({ ok: true, deleted: true, id: String(deleted._id) });
     } catch (err) {
       return next(err);
     }

@@ -68,6 +68,7 @@ async function run() {
   const publicRoutes = [
     { url: '/', outFile: path.join(DIST_DIR, 'index.html'), includeJsonLd: true },
     { url: '/about', outFile: path.join(DIST_DIR, 'about', 'index.html'), includeJsonLd: true },
+    { url: '/faq', outFile: path.join(DIST_DIR, 'faq', 'index.html'), includeJsonLd: false },
     { url: '/rules', outFile: path.join(DIST_DIR, 'rules', 'index.html'), includeJsonLd: false },
     { url: '/privacy', outFile: path.join(DIST_DIR, 'privacy', 'index.html'), includeJsonLd: false },
   ];

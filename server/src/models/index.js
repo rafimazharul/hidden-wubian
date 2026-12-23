@@ -8,6 +8,7 @@ import { ReportEvidence, EVIDENCE_RETENTION_DAYS } from './ReportEvidence.js';
 import { DailyStats } from './DailyStats.js';
 import { PeriodStats } from './PeriodStats.js';
 import { AdminAuditLog } from './AdminAuditLog.js';
+import { Feedback, FEEDBACK_CATEGORIES, FEEDBACK_STATUSES } from './Feedback.js';
 import { DEFAULT_BLOCKED_WORDS, hasAnyBlockedWords } from '../moderation/defaultWords.js';
 
 export function normalizeCampusAnswer(answer) {
@@ -115,4 +116,7 @@ export {
   DailyStats,
   PeriodStats,
   AdminAuditLog,
+  Feedback,
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_STATUSES,
 };

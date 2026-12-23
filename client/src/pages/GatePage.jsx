@@ -317,8 +317,8 @@ export function GatePage() {
                 />
                 <label htmlFor="age-confirm" className="cursor-pointer text-sm leading-snug">
                   I confirm that I am a <strong>university student</strong> and agree to follow the{' '}
-                  <Link to="/rules" className="underline" style={{ color: 'var(--hw-accent)' }}>
-                    Community Rules
+                  <Link to="/faq" className="underline" style={{ color: 'var(--hw-accent)' }}>
+                    FAQ & Community Guidelines
                   </Link>
                   .
                 </label>

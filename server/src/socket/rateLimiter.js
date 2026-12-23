@@ -40,6 +40,7 @@ export class SocketEventRateLimiter {
 
 export const DEFAULT_SOCKET_EVENT_LIMITS = {
   'chat:message': { max: 12, windowMs: 10 * 1000 },
+  'chat:edit': { max: 12, windowMs: 10 * 1000 },
   'chat:typing': { max: 20, windowMs: 10 * 1000 },
   'chat:seen': { max: 20, windowMs: 10 * 1000 },
   'chat:react': { max: 15, windowMs: 10 * 1000 },

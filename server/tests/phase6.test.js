@@ -63,7 +63,7 @@ test('Prerendered SEO build outputs valid static HTML, unique metadata, JSON-LD,
   const publicFiles = [
     { file: 'index.html', canonical: 'https://hiddenwubian.vercel.app/', expectJsonLd: true },
     { file: 'about/index.html', canonical: 'https://hiddenwubian.vercel.app/about', expectJsonLd: true },
-    { file: 'rules/index.html', canonical: 'https://hiddenwubian.vercel.app/rules', expectJsonLd: false },
+    { file: 'faq/index.html', canonical: 'https://hiddenwubian.vercel.app/faq', expectJsonLd: false },
     { file: 'privacy/index.html', canonical: 'https://hiddenwubian.vercel.app/privacy', expectJsonLd: false },
   ];
 
@@ -132,7 +132,7 @@ test('Prerendered SEO build outputs valid static HTML, unique metadata, JSON-LD,
   assert.equal(sitemapXml.includes('/friends'), false);
   assert.ok(sitemapXml.includes('https://hiddenwubian.vercel.app/'));
   assert.ok(sitemapXml.includes('https://hiddenwubian.vercel.app/about'));
-  assert.ok(sitemapXml.includes('https://hiddenwubian.vercel.app/rules'));
+  assert.ok(sitemapXml.includes('https://hiddenwubian.vercel.app/faq'));
   assert.ok(sitemapXml.includes('https://hiddenwubian.vercel.app/privacy'));
 
   // Original share image, favicon, and manifest exist

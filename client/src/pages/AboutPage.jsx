@@ -65,11 +65,11 @@ export function AboutPage() {
           Start Anonymous Chat
         </Link>
         <Link
-          to="/rules"
+          to="/faq"
           className="hw-surface-muted inline-flex min-h-11 items-center rounded-full border px-5 py-2.5 text-sm font-semibold no-underline"
           style={{ borderColor: 'var(--hw-glass-border)', color: 'var(--hw-text)' }}
         >
-          Community Rules
+          FAQ & Help
         </Link>
         <Link
           to="/privacy"

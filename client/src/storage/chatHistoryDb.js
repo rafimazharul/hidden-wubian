@@ -63,6 +63,8 @@ export function sanitizeMessageForStorage(chatKey, msg, seqValue) {
     sender,
     text,
     sentAt,
+    edited: Boolean(msg?.edited),
+    editedAt: typeof msg?.editedAt === 'string' ? msg.editedAt : null,
     seq: seqValue,
     replyTo,
     reactions,
@@ -597,6 +599,35 @@ export async function updateMessageReactions(chatKey, messageId, reactions) {
 }
 
 /**
+ * Updates text & edited flag on an already-stored message in IndexedDB.
+ */
+export async function updateMessageText(chatKey, messageId, text, editedAt = null) {
+  if (!chatKey || !messageId || typeof text !== 'string') return false;
+  const db = await openChatHistoryDb();
+  if (!db) return false;
+
+  try {
+    const tx = db.transaction([CHATS_STORE, MESSAGES_STORE], 'readwrite');
+    const msgStore = tx.objectStore(MESSAGES_STORE);
+    const uid = `${chatKey}:${messageId}`;
+    const existing = await reqPromise(msgStore.get(uid));
+    if (!existing) return false;
+
+    msgStore.put({
+      ...existing,
+      text,
+      edited: true,
+      editedAt: typeof editedAt === 'string' ? editedAt : new Date().toISOString(),
+    });
+    await txPromise(tx);
+    return true;
+  } catch (err) {
+    handleDbError(err);
+    return false;
+  }
+}
+
+/**
  * Paginated message loader: loads only the latest `limit` messages first, or older messages
  * strictly before `beforeSeq` when scrolling up.
  */
@@ -640,6 +671,8 @@ export async function loadMessagesPage(
         sender: m.sender,
         text: m.text,
         sentAt: m.sentAt,
+        edited: Boolean(m.edited),
+        editedAt: m.editedAt || null,
         seq: m.seq,
         replyTo: m.replyTo || null,
         reactions: Array.isArray(m.reactions) ? m.reactions : [],

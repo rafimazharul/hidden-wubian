@@ -30,13 +30,21 @@ export const PAGE_META = {
     robots: 'index, follow',
     prerender: true,
   },
-  '/rules': {
-    title: 'Community Rules - Hidden WUBian',
+  '/faq': {
+    title: 'FAQ & Help - Hidden WUBian',
     description:
-      'Read the Hidden WUBian community rules for respectful anonymous campus chat, moderation filtering in Bangla and English, and 30-day report evidence policy.',
-    canonical: `${SITE_URL}/rules`,
+      'Frequently asked questions, community guidelines, moderation filtering, push-to-talk voice privacy, and help for Hidden WUBian anonymous campus chat.',
+    canonical: `${SITE_URL}/faq`,
     robots: 'index, follow',
     prerender: true,
+  },
+  '/rules': {
+    title: 'Help & Guidelines - Hidden WUBian',
+    description:
+      'Read the Hidden WUBian FAQ, help guide, and community guidelines for respectful anonymous campus chat.',
+    canonical: `${SITE_URL}/faq`,
+    robots: 'index, follow',
+    prerender: false,
   },
   '/privacy': {
     title: 'Privacy Policy - Hidden WUBian',

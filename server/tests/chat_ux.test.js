@@ -166,3 +166,55 @@ test('Seen receipts notify partner, reject marking own messages, and survive rec
   const resumed = sA2.events.find((e) => e.event === 'chat:resumed');
   assert.equal(resumed.payload.partnerLastSeenMessageId, msg.message.id);
 });
+
+test('Message editing enforces ownership, moderation, never increments friend count, and survives reconnect', async () => {
+  const cm = new ChatManager({
+    moderateText: (text) =>
+      text.toLowerCase().includes('badword') ? { blocked: true, match: 'badword' } : { blocked: false },
+  });
+  const sA = createMockSocket('sA');
+  const sB = createMockSocket('sB');
+  cm.registerSocket('uA', sA);
+  cm.registerSocket('uB', sB);
+  await cm.joinRandomQueue('uA');
+  await cm.joinRandomQueue('uB');
+
+  const sent = cm.sendMessage('uA', 'Helo WUB!');
+  assert.equal(sent.ok, true);
+  const msgId = sent.message.id;
+
+  // Partner cannot edit uA's message
+  const forged = cm.editMessage('uB', msgId, 'Hacked text');
+  assert.equal(forged.ok, false);
+
+  // Empty edit is rejected
+  assert.equal(cm.editMessage('uA', msgId, '   ').ok, false);
+
+  // Offensive edit is blocked by moderation filter
+  const moderated = cm.editMessage('uA', msgId, 'some badword here');
+  assert.equal(moderated.ok, false);
+  assert.equal(moderated.moderated, true);
+
+  // Valid edit updates message for both users & marks edited: true
+  const edited = cm.editMessage('uA', msgId, 'Hello WUB!');
+  assert.equal(edited.ok, true);
+  assert.equal(edited.text, 'Hello WUB!');
+  assert.equal(edited.edited, true);
+
+  const aEditEvent = sA.events.find((e) => e.event === 'chat:message_edited');
+  const bEditEvent = sB.events.find((e) => e.event === 'chat:message_edited');
+  assert.ok(aEditEvent && bEditEvent);
+  assert.equal(bEditEvent.payload.text, 'Hello WUB!');
+  assert.equal(bEditEvent.payload.edited, true);
+
+  // Editing must NEVER increment messageCounts toward the 5-message friend unlock
+  const session = cm.getActiveSession('uA');
+  assert.equal(session.messageCounts.uA, 1);
+
+  // Reconnect resume preserves edited text and edited flag
+  const sB2 = createMockSocket('sB2');
+  cm.registerSocket('uB', sB2);
+  const resumed = sB2.events.find((e) => e.event === 'chat:resumed');
+  assert.equal(resumed.payload.messages[0].text, 'Hello WUB!');
+  assert.equal(resumed.payload.messages[0].edited, true);
+});

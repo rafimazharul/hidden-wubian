@@ -170,6 +170,8 @@ export class ChatManager {
             sender: m.senderId === anonId ? 'me' : 'partner',
             text: m.text,
             sentAt: m.sentAt,
+            edited: Boolean(m.edited),
+            editedAt: m.editedAt || null,
             replyTo: formatReplyForViewer(m.replyTo, anonId),
             reactions: formatReactionsForViewer(m.reactions, anonId),
           })),
@@ -635,6 +637,8 @@ export class ChatManager {
       senderId: anonId,
       text: sanitized.text,
       sentAt: new Date().toISOString(),
+      edited: false,
+      editedAt: null,
       replyTo: replySnapshot,
       reactions: new Map(), // anonId -> emoji
     };
@@ -699,6 +703,75 @@ export class ChatManager {
     }
 
     return { ok: true, message };
+  }
+
+  /**
+   * Edits a message previously sent by anonId inside their active chat.
+   * Strictly verifies chat participation & ownership, sanitizes and moderates new text,
+   * and never increments messageCounts toward the 5-message friend unlock.
+   */
+  editMessage(anonId, messageId, rawText) {
+    const chatId = this.userActiveChat.get(anonId);
+    if (!chatId) {
+      return { ok: false, error: 'You are not in an active chat.' };
+    }
+
+    const session = this.activeChats.get(chatId);
+    if (!session || !session.participants.includes(anonId)) {
+      return { ok: false, error: 'Unauthorized chat participant.' };
+    }
+
+    if (typeof messageId !== 'string' || !messageId.trim()) {
+      return { ok: false, error: 'Invalid message ID.' };
+    }
+
+    const targetMsg = session.messageLookup.get(messageId.trim());
+    if (!targetMsg) {
+      return { ok: false, error: 'Message not found in this chat.' };
+    }
+
+    if (targetMsg.senderId !== anonId) {
+      return { ok: false, error: 'You can only edit your own messages.' };
+    }
+
+    const sanitized = sanitizeChatText(rawText);
+    if (!sanitized.ok) {
+      return sanitized;
+    }
+
+    const moderation = this.moderateText(sanitized.text);
+    if (moderation?.blocked) {
+      return {
+        ok: false,
+        moderated: true,
+        match: moderation.match || null,
+        error: 'Your edited message was blocked by the moderation filter.',
+      };
+    }
+
+    targetMsg.text = sanitized.text;
+    targetMsg.edited = true;
+    targetMsg.editedAt = new Date().toISOString();
+
+    const partnerId = this.getPartnerId(session, anonId);
+    const payload = {
+      chatId,
+      messageId: targetMsg.id,
+      text: targetMsg.text,
+      edited: true,
+      editedAt: targetMsg.editedAt,
+    };
+
+    this.emitToUser(anonId, 'chat:message_edited', payload);
+    this.emitToUser(partnerId, 'chat:message_edited', payload);
+
+    return {
+      ok: true,
+      messageId: targetMsg.id,
+      text: targetMsg.text,
+      edited: true,
+      editedAt: targetMsg.editedAt,
+    };
   }
 
   /**

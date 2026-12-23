@@ -9,7 +9,7 @@ import { AboutPage } from './pages/AboutPage.jsx';
 import { GatePage } from './pages/GatePage.jsx';
 import { ChatPage } from './pages/ChatPage.jsx';
 import { FriendsPage } from './pages/FriendsPage.jsx';
-import { RulesPage } from './pages/RulesPage.jsx';
+import { FaqPage } from './pages/FaqPage.jsx';
 import { PrivacyPage } from './pages/PrivacyPage.jsx';
 import { NotFoundPage } from './pages/NotFoundPage.jsx';
 
@@ -41,7 +41,8 @@ export function AppRoutes() {
               <Route path="/gate" element={<GatePage />} />
               <Route path="/chat" element={<ChatPage />} />
               <Route path="/friends" element={<FriendsPage />} />
-              <Route path="/rules" element={<RulesPage />} />
+              <Route path="/faq" element={<FaqPage />} />
+              <Route path="/rules" element={<FaqPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />
               {/* Hidden admin routes — intentionally unlinked anywhere on the public site */}
               <Route

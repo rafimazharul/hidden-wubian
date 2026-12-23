@@ -350,6 +350,49 @@ export function createSocketServer(
       ack?.({ ok: true, id: result.message.id });
     });
 
+    socket.on('chat:edit', async (payload, ack) => {
+      if (!(await ensureAllowed(ack))) return;
+      if (!checkEventRate('chat:edit', ack)) return;
+
+      const restriction = await getActiveRestriction(anonId);
+      if (restriction.restricted) {
+        const mins = Math.max(1, Math.ceil(restriction.remainingSeconds / 60));
+        ack?.({
+          ok: false,
+          restricted: true,
+          restrictedUntil: restriction.restrictedUntil,
+          error: `You are temporarily restricted from editing messages (~${mins} minute(s) remaining).`,
+        });
+        return;
+      }
+
+      const messageId = typeof payload === 'object' && payload !== null ? payload.messageId : '';
+      const text = typeof payload === 'object' && payload !== null ? payload.text : '';
+      const result = chatManager.editMessage(anonId, messageId, text);
+      if (!result.ok) {
+        if (result.moderated) {
+          const violation = await recordModerationViolation(anonId);
+          ack?.({
+            ok: false,
+            moderated: true,
+            strikes: violation.strikes,
+            restrictedUntil: violation.restrictedUntil,
+            error: violation.warning,
+          });
+          return;
+        }
+        ack?.({ ok: false, error: result.error });
+        return;
+      }
+      ack?.({
+        ok: true,
+        messageId: result.messageId,
+        text: result.text,
+        edited: true,
+        editedAt: result.editedAt,
+      });
+    });
+
     socket.on('chat:react', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
       if (!checkEventRate('chat:react', ack)) return;

@@ -8,6 +8,7 @@ import {
   AdminAuditLog,
   AnonUser,
   Block,
+  Feedback,
   Report,
   ReportEvidence,
   SiteConfig,
@@ -17,7 +18,7 @@ import {
 import { AdminAuthManager } from '../src/middleware/adminAuth.js';
 import { createApp } from '../src/app.js';
 import { checkMessageModeration, loadModerationWordsFromDb } from '../src/moderation/service.js';
-import { generateAnonId } from '../src/utils/cookies.js';
+import { generateAnonId, readSignedAnonIdFromCookieHeader } from '../src/utils/cookies.js';
 
 test('AdminAuthManager enforces single-admin credentials, 5-failure lockout, session expiry, and CSRF', async () => {
   const hash = await bcrypt.hash('SuperSecretAdminPass123!', 10);
@@ -80,6 +81,7 @@ test('All protected admin endpoints return 401 without authentication', async ()
     ['get', '/api/admin/reports'],
     ['get', '/api/admin/users/banned'],
     ['get', '/api/admin/blocks'],
+    ['get', '/api/admin/feedback'],
     ['get', '/api/admin/audit-logs'],
     ['put', '/api/admin/config/announcement'],
     ['put', '/api/admin/config/maintenance'],
@@ -106,6 +108,7 @@ test(
 
     const testAnonId = generateAnonId();
     let createdReportId = null;
+    let fbAnonId = null;
     const auditStart = new Date();
 
     try {
@@ -238,6 +241,35 @@ test(
       assert.equal(checkMessageModeration('xylophonebad').blocked, true);
       assert.equal(checkMessageModeration('টেস্টগালি').blocked, true);
 
+      // 7b. Public user submits feedback -> Admin views, marks resolved, and deletes it
+      const fbSubmit = await request(app)
+        .post('/api/feedback')
+        .send({ category: 'feature', message: 'Love the message edit option!', page: '/faq' });
+      assert.equal(fbSubmit.status, 201);
+      assert.equal(fbSubmit.body.ok, true);
+      fbAnonId = readSignedAnonIdFromCookieHeader(
+        fbSubmit.headers['set-cookie']?.join('; ') || '',
+        env.cookieSecret
+      );
+      const fbId = fbSubmit.body.id;
+
+      const fbList = await agent.get('/api/admin/feedback?status=new');
+      assert.equal(fbList.status, 200);
+      assert.ok(fbList.body.feedback.some((f) => f.id === fbId && f.category === 'feature'));
+
+      const fbResolve = await agent
+        .post(`/api/admin/feedback/${fbId}/status`)
+        .set('x-csrf-token', csrf)
+        .send({ status: 'resolved' });
+      assert.equal(fbResolve.status, 200);
+      assert.equal(fbResolve.body.status, 'resolved');
+
+      const fbDel = await agent
+        .delete(`/api/admin/feedback/${fbId}`)
+        .set('x-csrf-token', csrf);
+      assert.equal(fbDel.status, 200);
+      assert.equal(fbDel.body.deleted, true);
+
       // 8. Audit logs captured admin actions
       const auditRes = await agent.get('/api/admin/audit-logs');
       assert.equal(auditRes.status, 200);
@@ -277,7 +309,9 @@ test(
         await Report.deleteOne({ _id: createdReportId });
       }
       await Block.deleteMany({ blockedId: testAnonId });
+      await Feedback.deleteMany({ message: 'Love the message edit option!' });
       await AnonUser.deleteOne({ anonId: testAnonId });
+      if (fbAnonId) await AnonUser.deleteOne({ anonId: fbAnonId });
       await AdminAuditLog.deleteMany({ createdAt: { $gte: auditStart } });
       await disconnectDatabase();
     }

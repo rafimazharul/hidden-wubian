@@ -17,6 +17,7 @@ import {
   subscribeStorageWarning,
   syncLocalFriendsWithServer,
   updateMessageReactions,
+  updateMessageText,
   upsertChatSession,
 } from '../storage/chatHistoryDb.js';
 
@@ -366,6 +367,20 @@ export function SocketProvider({ children }) {
       );
       if (saveChatOptInRef.current && activeChatKeyRef.current) {
         void updateMessageReactions(activeChatKeyRef.current, messageId, cleanReactions);
+      }
+    });
+
+    socket.on('chat:message_edited', ({ messageId, text, edited, editedAt }) => {
+      if (!messageId || typeof text !== 'string') return;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? { ...m, text, edited: edited !== false, editedAt: editedAt || m.editedAt || null }
+            : m
+        )
+      );
+      if (saveChatOptInRef.current && activeChatKeyRef.current) {
+        void updateMessageText(activeChatKeyRef.current, messageId, text, editedAt);
       }
     });
 
