@@ -19,6 +19,7 @@ import {
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+import { ActionConfirmDialog } from '../components/ActionConfirmDialog.jsx';
 import { SettingsDialog } from '../components/SettingsDialog.jsx';
 import {
   deleteFriendHistory,
@@ -51,6 +52,7 @@ export function FriendsPage() {
   const [renameDraft, setRenameDraft] = useState('');
   const [savedFriendChats, setSavedFriendChats] = useState({});
   const [settingsFriend, setSettingsFriend] = useState(null);
+  const [pendingConfirm, setPendingConfirm] = useState(null); // { type: 'remove' | 'block', friend }
   const prevPhaseRef = useRef(phase);
 
   useEffect(() => {
@@ -471,7 +473,7 @@ export function FriendsPage() {
                       <button
                         type="button"
                         disabled={busyId === friend.friendshipId}
-                        onClick={() => handleRemoveFriend(friend.friendshipId)}
+                        onClick={() => setPendingConfirm({ type: 'remove', friend })}
                         aria-label={`Remove ${friend.label}`}
                         title="Remove friend"
                         className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
@@ -483,7 +485,7 @@ export function FriendsPage() {
                       <button
                         type="button"
                         disabled={busyId === friend.friendshipId}
-                        onClick={() => handleBlockFriend(friend.friendshipId)}
+                        onClick={() => setPendingConfirm({ type: 'block', friend })}
                         aria-label={`Block ${friend.label}`}
                         title="Block user"
                         className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-full border px-3 py-2 text-xs font-semibold"
@@ -537,6 +539,33 @@ export function FriendsPage() {
           </ul>
         )}
       </section>
+
+      <ActionConfirmDialog
+        open={Boolean(pendingConfirm)}
+        title={
+          pendingConfirm?.type === 'block'
+            ? `Block ${pendingConfirm?.friend?.label || 'this user'}?`
+            : `Unfriend ${pendingConfirm?.friend?.label || 'this friend'}?`
+        }
+        message={
+          pendingConfirm?.type === 'block'
+            ? 'Are you sure you want to block this user? This removes them from your friends list, deletes any saved chat on this device, and prevents future matching.'
+            : 'Are you sure you want to unfriend this user? Their saved chat history on this device will also be deleted.'
+        }
+        confirmLabel={pendingConfirm?.type === 'block' ? 'Yes, Block' : 'Yes, Unfriend'}
+        busy={Boolean(pendingConfirm && busyId === pendingConfirm.friend?.friendshipId)}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={async () => {
+          const target = pendingConfirm;
+          setPendingConfirm(null);
+          if (!target?.friend?.friendshipId) return;
+          if (target.type === 'block') {
+            await handleBlockFriend(target.friend.friendshipId);
+          } else {
+            await handleRemoveFriend(target.friend.friendshipId);
+          }
+        }}
+      />
 
       <BlockConfirmDialog open={blockDialogOpen} onClose={() => setBlockDialogOpen(false)} />
 

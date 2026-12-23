@@ -54,11 +54,11 @@ export function LandingPage() {
         </div>
 
         <h1 className="mx-auto mt-5 max-w-xl text-3xl font-bold tracking-tight sm:text-4xl leading-tight">
-          Hidden WUBian — a quiet place to talk with a fellow WUBian.
+          Hidden WUBian - a quiet place to talk with a fellow WUBian.
         </h1>
         <p className="mx-auto mt-3.5 max-w-lg text-sm leading-relaxed sm:text-base hw-text-muted">
           Anonymous one-to-one text chat built exclusively for campus students. No account, no
-          email, no phone number — just real conversation that vanishes when you leave.
+          email, no phone number - just real conversation that vanishes when you leave.
         </p>
 
         <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -82,7 +82,7 @@ export function LandingPage() {
         </div>
 
         <p className="mt-5 text-xs hw-text-muted">
-          Campus students only · Answer one quick campus question to enter
+          Campus students only · Answer 2 quick campus questions to enter
         </p>
       </section>
 
@@ -91,7 +91,7 @@ export function LandingPage() {
         <h2 className="text-base font-bold">What is Hidden WUBian?</h2>
         <p className="text-sm leading-relaxed hw-text-muted">
           <strong>Hidden WUBian</strong> connects two verified university students at a time for
-          private, text-only conversation. Match randomly or pick up to three shared interests, with
+          private, text-only conversation. Match randomly or pick up to five shared interests, with
           automatic fallback after 15 seconds. Normal chats are never saved to a database.
         </p>
         <p lang="bn" className="hw-surface-muted rounded-2xl p-4 text-sm leading-relaxed">

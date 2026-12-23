@@ -10,7 +10,7 @@ export function SessionProvider({ children }) {
     gateVerified: false,
     ageConfirmed: false,
     gatePassedCount: 0,
-    gateTotalQuestions: 3,
+    gateTotalQuestions: 2,
     banned: false,
     banReason: '',
     restrictedUntil: null,

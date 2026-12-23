@@ -34,6 +34,7 @@ import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { ReportDialog } from '../components/ReportDialog.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
+import { ActionConfirmDialog } from '../components/ActionConfirmDialog.jsx';
 import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
 import { SettingsDialog } from '../components/SettingsDialog.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
@@ -133,6 +134,7 @@ export function ChatPage() {
   const [blocking, setBlocking] = useState(false);
   const [friendBusy, setFriendBusy] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [blockPromptOpen, setBlockPromptOpen] = useState(false);
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [onlyTwoUsersOpen, setOnlyTwoUsersOpen] = useState(false);
   const [nextConfirming, setNextConfirming] = useState(false);
@@ -714,7 +716,7 @@ export function ChatPage() {
             </button>
             <button
               type="button"
-              onClick={handleOneTapBlock}
+              onClick={() => setBlockPromptOpen(true)}
               disabled={blocking}
               className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80 disabled:opacity-50"
               style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
@@ -973,7 +975,7 @@ export function ChatPage() {
                     disabled={blocking}
                     onClick={() => {
                       setMobileMenuOpen(false);
-                      void handleOneTapBlock();
+                      setBlockPromptOpen(true);
                     }}
                     className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-opacity hover:opacity-80 disabled:opacity-50"
                     style={{ color: 'var(--hw-danger)' }}
@@ -1833,6 +1835,19 @@ export function ChatPage() {
             setReplyingTo(null);
             setStatusBanner('Report submitted and user blocked.');
           }
+        }}
+      />
+
+      <ActionConfirmDialog
+        open={blockPromptOpen}
+        title="Block this user?"
+        message="Are you sure you want to block this user? This immediately stops voice, ends the chat, removes any friendship, and deletes any saved chat with them on this device."
+        confirmLabel="Yes, Block"
+        busy={blocking}
+        onCancel={() => setBlockPromptOpen(false)}
+        onConfirm={async () => {
+          setBlockPromptOpen(false);
+          await handleOneTapBlock();
         }}
       />
 

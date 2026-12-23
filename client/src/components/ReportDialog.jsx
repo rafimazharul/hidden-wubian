@@ -14,6 +14,7 @@ export function ReportDialog({ open, onClose, onReported }) {
   const [reason, setReason] = useState('harassment');
   const [note, setNote] = useState('');
   const [alsoBlock, setAlsoBlock] = useState(true);
+  const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
@@ -25,6 +26,7 @@ export function ReportDialog({ open, onClose, onReported }) {
       setReason('harassment');
       setNote('');
       setAlsoBlock(true);
+      setConfirming(false);
       setError('');
       setResult(null);
       dialog.showModal();
@@ -43,6 +45,10 @@ export function ReportDialog({ open, onClose, onReported }) {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
     setSubmitting(true);
 
     try {
@@ -192,24 +198,55 @@ export function ReportDialog({ open, onClose, onReported }) {
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => dialogRef.current?.close()}
-                className="min-h-11 cursor-pointer rounded-xl border px-4 py-2 text-sm font-semibold"
-                style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+            {confirming ? (
+              <div
+                className="space-y-3 rounded-2xl border p-3.5"
+                style={{ borderColor: 'var(--hw-danger)' }}
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={submitting}
-                className="min-h-11 cursor-pointer rounded-xl px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
-                style={{ backgroundColor: 'var(--hw-danger)' }}
-              >
-                {submitting ? 'Submitting...' : 'Submit Report'}
-              </button>
-            </div>
+                <p className="text-xs sm:text-sm font-semibold" style={{ color: 'var(--hw-danger)' }}>
+                  Are you sure you want to submit this report
+                  {alsoBlock ? ' and block this user' : ''}?
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirming(false)}
+                    className="min-h-10 cursor-pointer rounded-full border px-4 py-2 text-xs sm:text-sm font-semibold"
+                    style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="min-h-10 cursor-pointer rounded-full px-4 py-2 text-xs sm:text-sm font-bold text-white disabled:opacity-60"
+                    style={{ backgroundColor: 'var(--hw-danger)' }}
+                  >
+                    {submitting ? 'Submitting...' : 'Yes, Submit Report'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => dialogRef.current?.close()}
+                  className="min-h-11 cursor-pointer rounded-xl border px-4 py-2 text-sm font-semibold"
+                  style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="min-h-11 cursor-pointer rounded-xl px-4 py-2 text-sm font-bold text-white disabled:opacity-60"
+                  style={{ backgroundColor: 'var(--hw-danger)' }}
+                >
+                  Submit Report
+                </button>
+              </div>
+            )}
           </form>
         )}
       </div>

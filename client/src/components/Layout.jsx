@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Check, X, MessageSquareText } from 'lucide-react';
 import { BrandLogo } from './BrandLogo.jsx';
+import { GlossyEmoji } from './GlossyEmoji.jsx';
 import { ThemeToggle } from './ThemeToggle.jsx';
 import { SaveFriendChatDialog } from './SaveFriendChatDialog.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
@@ -182,7 +183,7 @@ export function Layout({ children }) {
           <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-7 sm:py-12">{children}</main>
           <footer className="py-6 text-center text-xs hw-text-muted">
             <div className="mx-auto flex max-w-4xl flex-col items-center justify-between gap-2 px-4 sm:flex-row">
-              <span>Hidden WUBian — Campus Students Only</span>
+              <span>Hidden WUBian - Campus Students Only</span>
               <div className="flex flex-wrap items-center justify-center gap-4">
                 <Link to="/about" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   About
@@ -193,15 +194,20 @@ export function Layout({ children }) {
                 <Link to="/privacy" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   Privacy Policy
                 </Link>
-                <a
-                  href="https://github.com/rafimazharul"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline-offset-4 hover:underline"
-                  style={{ color: 'inherit' }}
-                >
-                  GitHub (@rafimazharul)
-                </a>
+                <span className="inline-flex items-center gap-1">
+                  <span>Developed with</span>
+                  <GlossyEmoji emoji="💚" size={14} decorative />
+                  <span>by</span>
+                  <a
+                    href="https://github.com/rafimazharul"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold underline underline-offset-4 hover:opacity-80"
+                    style={{ color: 'var(--hw-accent)' }}
+                  >
+                    Rafi
+                  </a>
+                </span>
                 <Link
                   to="/archive"
                   rel="nofollow"

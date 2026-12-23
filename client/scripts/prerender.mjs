@@ -43,7 +43,7 @@ function buildHeadTags(meta, { includeJsonLd = false } = {}) {
     `<meta property="og:image" content="${ogImg}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
-    `<meta property="og:image:alt" content="Hidden WUBian — Anonymous 1-to-1 Campus Text Chat" />`,
+    `<meta property="og:image:alt" content="Hidden WUBian - Anonymous 1-to-1 Campus Text Chat" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${title}" />`,
     `<meta name="twitter:description" content="${desc}" />`,
@@ -114,7 +114,7 @@ async function run() {
 
   // 3. Prerender our custom interactive 404 error page into dist/404.html (Vercel serves with true HTTP 404!)
   const notFoundMeta = {
-    title: 'Page Not Found — Hidden WUBian',
+    title: 'Page Not Found - Hidden WUBian',
     description: 'This page could not be found on Hidden WUBian.',
     canonical: 'https://hiddenwubian.vercel.app/',
     robots: 'noindex, nofollow',

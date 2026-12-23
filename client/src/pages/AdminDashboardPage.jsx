@@ -360,7 +360,7 @@ export function AdminDashboardPage() {
       {/* Top admin header */}
       <div className="hw-glass flex flex-wrap items-center justify-between gap-3 rounded-3xl px-5 py-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">Hidden WUBian — Archive Dashboard</h1>
+          <h1 className="text-xl font-bold tracking-tight">Hidden WUBian - Archive Dashboard</h1>
           <p className="text-xs hw-text-muted">
             Signed in as {auth.email} · No access to unreported chats
           </p>

@@ -39,11 +39,6 @@ export const DEFAULT_CAMPUS_QUESTIONS = [
     options: ['1', '2', '3', '4'],
     answer: '2',
   },
-  {
-    prompt: 'Which day is our varsity off?',
-    options: ['Friday', 'Saturday', 'Sunday', 'Monday'],
-    answer: 'Sunday',
-  },
 ];
 
 export async function buildDefaultCampusQuestions() {
@@ -66,6 +61,13 @@ export async function ensureSiteConfig({ campusQuestion, campusAnswer }) {
     }
     if (!Array.isArray(existing.campusQuestions) || existing.campusQuestions.length === 0) {
       patch.campusQuestions = await buildDefaultCampusQuestions();
+    } else if (
+      existing.campusQuestions.length > 1 &&
+      existing.campusQuestions.some((q) => /which day is our varsity off/i.test(String(q?.prompt || '')))
+    ) {
+      patch.campusQuestions = existing.campusQuestions.filter(
+        (q) => !/which day is our varsity off/i.test(String(q?.prompt || ''))
+      );
     }
     if (Object.keys(patch).length > 0) {
       return SiteConfig.findOneAndUpdate(
