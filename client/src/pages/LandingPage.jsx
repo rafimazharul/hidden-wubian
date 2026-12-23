@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Megaphone } from 'lucide-react';
+import { Megaphone, ShieldCheck, Sparkles, Users, ArrowRight } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
@@ -7,119 +7,108 @@ import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
 function CampusNightIllustration() {
   return (
     <div
-      className="mx-auto w-full max-w-[360px] overflow-hidden rounded-[28px] shadow-lg"
+      className="mx-auto w-full max-w-[340px] overflow-hidden rounded-[26px] border p-1.5"
       style={{
-        boxShadow: '0 20px 44px -18px rgba(7, 46, 41, 0.35)',
+        borderColor: 'var(--hw-glass-border)',
+        backgroundColor: 'var(--hw-surface-muted)',
+        boxShadow: '0 18px 40px -18px rgba(10, 48, 58, 0.35)',
       }}
     >
       <svg
-        viewBox="0 0 400 380"
+        viewBox="0 0 400 370"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         role="img"
         aria-label="Two anonymous students in campus buildings connected by a quiet conversation arc under a crescent moon"
-        className="block h-auto w-full"
+        className="block h-auto w-full rounded-[20px]"
       >
-        {/* Deep calm night sky */}
-        <rect width="400" height="380" fill="#0B3B36" />
+        <defs>
+          {/* Matches our original mint-to-ocean-blue palette in a deep night tone */}
+          <linearGradient id="hw-sky-grad" x1="0" y1="0" x2="400" y2="370" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#082430" />
+            <stop offset="55%" stopColor="#0B3B44" />
+            <stop offset="100%" stopColor="#0E4E4A" />
+          </linearGradient>
+          <radialGradient id="hw-moon-glow" cx="326" cy="76" r="76" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#5EEAD4" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id="hw-arc-grad" x1="88" y1="200" x2="314" y2="180" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#5EEAD4" />
+            <stop offset="50%" stopColor="#FDE68A" />
+            <stop offset="100%" stopColor="#5EEAD4" />
+          </linearGradient>
+        </defs>
+
+        <rect width="400" height="370" fill="url(#hw-sky-grad)" />
+        <circle cx="326" cy="76" r="76" fill="url(#hw-moon-glow)" />
 
         {/* Subtle stars */}
-        <circle cx="48" cy="48" r="1.8" fill="#E6F4F1" fillOpacity="0.65" />
-        <circle cx="96" cy="34" r="1.2" fill="#E6F4F1" fillOpacity="0.45" />
-        <circle cx="148" cy="64" r="1.4" fill="#E6F4F1" fillOpacity="0.55" />
-        <circle cx="195" cy="40" r="1.8" fill="#E6F4F1" fillOpacity="0.6" />
-        <circle cx="242" cy="76" r="1.3" fill="#E6F4F1" fillOpacity="0.45" />
-        <circle cx="272" cy="52" r="1.2" fill="#E6F4F1" fillOpacity="0.5" />
-        <circle cx="72" cy="94" r="1.3" fill="#E6F4F1" fillOpacity="0.4" />
-        <circle cx="352" cy="118" r="1.4" fill="#E6F4F1" fillOpacity="0.45" />
-        <circle cx="122" cy="118" r="1.2" fill="#E6F4F1" fillOpacity="0.35" />
-        <circle cx="364" cy="62" r="1.3" fill="#E6F4F1" fillOpacity="0.4" />
+        <circle cx="48" cy="48" r="1.8" fill="#CCFBF1" fillOpacity="0.7" />
+        <circle cx="96" cy="34" r="1.2" fill="#BAE6FD" fillOpacity="0.5" />
+        <circle cx="148" cy="62" r="1.5" fill="#CCFBF1" fillOpacity="0.6" />
+        <circle cx="195" cy="38" r="1.8" fill="#E0F2FE" fillOpacity="0.65" />
+        <circle cx="242" cy="74" r="1.3" fill="#CCFBF1" fillOpacity="0.5" />
+        <circle cx="272" cy="50" r="1.2" fill="#BAE6FD" fillOpacity="0.55" />
+        <circle cx="72" cy="92" r="1.3" fill="#E0F2FE" fillOpacity="0.45" />
+        <circle cx="354" cy="116" r="1.4" fill="#CCFBF1" fillOpacity="0.5" />
+        <circle cx="122" cy="116" r="1.2" fill="#BAE6FD" fillOpacity="0.4" />
 
-        {/* Warm crescent moon */}
+        {/* Soft glowing crescent moon */}
         <path
-          d="M323 44C307.5 46.8 296 60.4 296 76.6C296 95 310.9 110 329.3 110C338.8 110 347.4 106 353.5 99.6C341.4 100.8 329.6 93.3 326.1 81.2C322.6 69 327.6 56.1 337.9 49.4C333.2 46.2 328.2 44.3 323 44Z"
-          fill="#FDE6A8"
+          d="M323 42C307.5 44.8 296 58.4 296 74.6C296 93 310.9 108 329.3 108C338.8 108 347.4 104 353.5 97.6C341.4 98.8 329.6 91.3 326.1 79.2C322.6 67 327.6 54.1 337.9 47.4C333.2 44.2 328.2 42.3 323 42Z"
+          fill="#FEF0C7"
         />
 
-        {/* Left campus building */}
-        <rect x="34" y="170" width="102" height="176" rx="10" fill="#134E48" />
-        {/* Middle campus building */}
-        <rect x="150" y="214" width="100" height="132" rx="10" fill="#10443E" />
-        {/* Right campus building */}
-        <rect x="266" y="136" width="100" height="210" rx="10" fill="#134E48" />
+        {/* Campus buildings in translucent teal-slate tones */}
+        <rect x="34" y="166" width="102" height="172" rx="12" fill="#124E56" />
+        <rect x="150" y="210" width="100" height="128" rx="12" fill="#0E404A" />
+        <rect x="266" y="132" width="100" height="206" rx="12" fill="#124E56" />
 
-        {/* Left building windows */}
-        {[190, 224, 258, 292].map((y) =>
+        {/* Building windows */}
+        {[186, 220, 254, 288].map((y) =>
           [50, 78, 106].map((x) => (
-            <rect
-              key={`l-${x}-${y}`}
-              x={x}
-              y={y}
-              width="16"
-              height="20"
-              rx="4"
-              fill="#0B332F"
-            />
+            <rect key={`l-${x}-${y}`} x={x} y={y} width="16" height="20" rx="4" fill="#092E36" />
           ))
         )}
-
-        {/* Middle building windows */}
-        {[232, 264, 296].map((y) =>
+        {[228, 260, 292].map((y) =>
           [166, 192, 218].map((x) => (
-            <rect
-              key={`m-${x}-${y}`}
-              x={x}
-              y={y}
-              width="16"
-              height="18"
-              rx="4"
-              fill="#0B332F"
-            />
+            <rect key={`m-${x}-${y}`} x={x} y={y} width="16" height="18" rx="4" fill="#082830" />
           ))
         )}
-
-        {/* Right building windows */}
-        {[156, 190, 224, 258, 292].map((y) =>
+        {[152, 186, 220, 254, 288].map((y) =>
           [282, 310, 338].map((x) => (
-            <rect
-              key={`r-${x}-${y}`}
-              x={x}
-              y={y}
-              width="16"
-              height="20"
-              rx="4"
-              fill="#0B332F"
-            />
+            <rect key={`r-${x}-${y}`} x={x} y={y} width="16" height="20" rx="4" fill="#092E36" />
           ))
         )}
 
-        {/* Glowing dotted conversation arc connecting the two students */}
+        {/* Glowing dotted conversation arc */}
         <path
-          d="M89 204C122 104 264 102 315 186"
-          stroke="#F8D26A"
+          d="M89 200C122 100 264 98 315 182"
+          stroke="url(#hw-arc-grad)"
           strokeWidth="3"
           strokeLinecap="round"
           strokeDasharray="1 10"
         />
 
         {/* Lit left student window */}
-        <rect x="70" y="206" width="32" height="36" rx="7" fill="#F8D26A" />
-        <circle cx="86" cy="220" r="5" fill="#0B3B36" />
+        <rect x="70" y="202" width="32" height="36" rx="8" fill="#5EEAD4" />
+        <circle cx="86" cy="216" r="5" fill="#082830" />
         <path
-          d="M77 242C77 235.5 81 231.5 86 231.5C91 231.5 95 235.5 95 242"
-          fill="#0B3B36"
+          d="M77 238C77 231.5 81 227.5 86 227.5C91 227.5 95 231.5 95 238"
+          fill="#082830"
         />
 
         {/* Lit right student window */}
-        <rect x="298" y="176" width="32" height="36" rx="7" fill="#F8D26A" />
-        <circle cx="314" cy="190" r="5" fill="#0B3B36" />
+        <rect x="298" y="172" width="32" height="36" rx="8" fill="#FDE68A" />
+        <circle cx="314" cy="186" r="5" fill="#082830" />
         <path
-          d="M305 212C305 205.5 309 201.5 314 201.5C319 201.5 323 205.5 323 212"
-          fill="#0B3B36"
+          d="M305 208C305 201.5 309 197.5 314 197.5C319 197.5 323 201.5 323 208"
+          fill="#082830"
         />
 
         {/* Soft curved ground */}
-        <path d="M0 342Q200 322 400 342V380H0V342Z" fill="#072B27" />
+        <path d="M0 336Q200 316 400 336V370H0V336Z" fill="#06222B" />
       </svg>
     </div>
   );
@@ -133,7 +122,7 @@ export function LandingPage() {
   const primaryLabel = session.gateVerified ? 'Continue to chat' : 'Start anonymous chat';
 
   return (
-    <div className="mx-auto max-w-4xl space-y-10 sm:space-y-14">
+    <div className="mx-auto max-w-4xl space-y-5 sm:space-y-6">
       {session.wakingUp && <ServerWakeBanner compact onRetry={refreshSession} />}
 
       {session.announcement && (
@@ -151,87 +140,106 @@ export function LandingPage() {
         </div>
       )}
 
-      {/* Minimal, spacious 2-column hero on desktop, clean stacked hero on mobile */}
-      <section className="grid items-center gap-10 pt-2 sm:pt-4 md:grid-cols-12 md:gap-8">
-        <div className="md:col-span-7">
-          {socketConnected && (
-            <div className="mb-4 inline-flex items-center gap-2 text-xs font-semibold hw-text-muted">
+      {/* iPhone Control Center glass hero with clean 2-column split */}
+      <section className="hw-glass rounded-[30px] p-6 sm:p-9 md:p-10">
+        <div className="grid items-center gap-8 md:grid-cols-12 md:gap-8">
+          <div className="md:col-span-7">
+            <div
+              className="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold hw-surface-muted"
+              style={{ borderColor: 'var(--hw-glass-border)' }}
+            >
               <span
                 className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: 'var(--hw-accent)' }}
+                style={{ backgroundColor: socketConnected ? 'var(--hw-accent)' : 'var(--hw-warm)' }}
               />
-              <span>
-                {onlineCount} {onlineCount === 1 ? 'WUBian' : 'WUBians'} online now
-              </span>
+              {socketConnected
+                ? `${onlineCount} ${onlineCount === 1 ? 'WUBian' : 'WUBians'} online now`
+                : 'Hidden WUBian · Campus Students Only'}
             </div>
-          )}
 
-          <h1 className="text-4xl font-bold tracking-tight leading-[1.08] sm:text-5xl md:text-[54px]">
-            Talk freely.
-            <br />
-            Stay hidden.
-          </h1>
+            <h1 className="mt-5 text-4xl font-bold tracking-tight leading-[1.08] sm:text-5xl">
+              Talk freely.
+              <br />
+              Stay hidden.
+            </h1>
 
-          <p className="mt-4 max-w-md text-base leading-relaxed sm:text-lg hw-text-muted">
-            A quiet place to chat one-to-one with a fellow WUBian. No account, no email, no phone
-            number.
-          </p>
+            <p className="mt-3.5 max-w-md text-sm leading-relaxed sm:text-base hw-text-muted">
+              A quiet place to chat one-to-one with a fellow WUBian. No account, no email, no phone
+              number.
+            </p>
 
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Link
-              to={primaryHref}
-              className="hw-btn-primary inline-flex min-h-12 w-full items-center justify-center rounded-full px-7 py-3 text-sm font-bold no-underline sm:w-auto sm:text-base"
-            >
-              {primaryLabel}
-            </Link>
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+              <Link
+                to={primaryHref}
+                className="hw-btn-primary inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-bold no-underline sm:w-auto sm:text-base"
+              >
+                <span>{primaryLabel}</span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
 
-            <Link
-              to="/faq"
-              className="inline-flex min-h-12 w-full items-center justify-center rounded-full border px-7 py-3 text-sm font-semibold no-underline transition-opacity hover:opacity-80 sm:w-auto sm:text-base"
-              style={{
-                borderColor: 'var(--hw-accent)',
-                color: 'var(--hw-accent)',
-              }}
-            >
-              How it works
-            </Link>
+              <Link
+                to="/faq"
+                className="hw-surface-muted inline-flex min-h-12 w-full items-center justify-center rounded-full border px-6 py-3 text-sm font-semibold no-underline transition-opacity hover:opacity-85 sm:w-auto sm:text-base"
+                style={{
+                  borderColor: 'var(--hw-glass-border)',
+                  color: 'var(--hw-text)',
+                }}
+              >
+                How it works
+              </Link>
+            </div>
+
+            <p className="mt-4 text-center text-xs hw-text-muted sm:text-left">
+              Campus students only. Answer 2 quick questions to enter.
+            </p>
           </div>
 
-          <p className="mt-4 text-center text-xs hw-text-muted sm:text-left">
-            Campus students only. Answer 2 quick questions to enter.
-          </p>
-        </div>
-
-        <div className="md:col-span-5">
-          <CampusNightIllustration />
+          <div className="md:col-span-5">
+            <CampusNightIllustration />
+          </div>
         </div>
       </section>
 
-      {/* Clean minimal 3-column feature strip with subtle top divider */}
-      <section
-        className="grid gap-7 border-t pt-8 sm:grid-cols-3 sm:gap-8 sm:pt-10"
-        style={{ borderColor: 'var(--hw-border)' }}
-      >
-        <div>
-          <h2 className="text-base font-bold">No account</h2>
-          <p className="mt-1.5 text-sm leading-relaxed hw-text-muted">
+      {/* 3 crisp iPhone Control Center glass feature tiles */}
+      <section className="grid gap-3.5 sm:grid-cols-3">
+        <article className="hw-glass rounded-3xl p-5">
+          <span
+            className="hw-surface-muted inline-flex h-10 w-10 items-center justify-center rounded-2xl"
+            style={{ color: 'var(--hw-accent)' }}
+          >
+            <ShieldCheck size={20} aria-hidden="true" />
+          </span>
+          <h2 className="mt-3.5 text-sm font-bold">No account</h2>
+          <p className="mt-1 text-xs leading-relaxed hw-text-muted">
             We never ask for your name, student ID, email or phone.
           </p>
-        </div>
+        </article>
 
-        <div>
-          <h2 className="text-base font-bold">Interests or random</h2>
-          <p className="mt-1.5 text-sm leading-relaxed hw-text-muted">
+        <article className="hw-glass rounded-3xl p-5">
+          <span
+            className="hw-surface-muted inline-flex h-10 w-10 items-center justify-center rounded-2xl"
+            style={{ color: 'var(--hw-accent)' }}
+          >
+            <Sparkles size={20} aria-hidden="true" />
+          </span>
+          <h2 className="mt-3.5 text-sm font-bold">Interests or random</h2>
+          <p className="mt-1 text-xs leading-relaxed hw-text-muted">
             Add up to 5 interests, or jump into a random chat.
           </p>
-        </div>
+        </article>
 
-        <div>
-          <h2 className="text-base font-bold">Earn friends</h2>
-          <p className="mt-1.5 text-sm leading-relaxed hw-text-muted">
+        <article className="hw-glass rounded-3xl p-5">
+          <span
+            className="hw-surface-muted inline-flex h-10 w-10 items-center justify-center rounded-2xl"
+            style={{ color: 'var(--hw-accent)' }}
+          >
+            <Users size={20} aria-hidden="true" />
+          </span>
+          <h2 className="mt-3.5 text-sm font-bold">Earn friends</h2>
+          <p className="mt-1 text-xs leading-relaxed hw-text-muted">
             Exchange 5 messages each to unlock Add Friend.
           </p>
-        </div>
+        </article>
       </section>
     </div>
   );
