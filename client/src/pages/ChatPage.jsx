@@ -47,7 +47,24 @@ import { deleteFriendHistory } from '../storage/chatHistoryDb.js';
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_INTERESTS = 3;
 const MIN_MESSAGES_FOR_FRIEND = 5;
-const SUGGESTED_INTERESTS = ['CSE', 'BBA', 'Music', 'Cricket', 'Coding', 'Gaming', 'Movies', 'Books'];
+const CAMPUS_INTEREST_CHIPS = [
+  { tag: 'cse', label: 'CSE', icon: '🎓' },
+  { tag: 'bba', label: 'BBA', icon: '📊' },
+  { tag: 'coding', label: 'Tech & Coding', icon: '💻' },
+  { tag: 'cricket', label: 'Cricket', icon: '🏏' },
+  { tag: 'football', label: 'Football', icon: '⚽' },
+  { tag: 'gaming', label: 'Gaming', icon: '🎮' },
+  { tag: 'music', label: 'Music & Bands', icon: '🎵' },
+  { tag: 'movies', label: 'Movies & Series', icon: '🎬' },
+  { tag: 'anime', label: 'Anime', icon: '🎌' },
+  { tag: 'adda', label: 'Campus Adda', icon: '☕' },
+  { tag: 'late-night', label: 'Late Night Talks', icon: '🌙' },
+  { tag: 'memes', label: 'Memes & Fun', icon: '😂' },
+  { tag: 'books', label: 'Books & Study', icon: '📚' },
+  { tag: 'food', label: 'Food & Hangout', icon: '🍜' },
+  { tag: 'freelance', label: 'Career & Freelance', icon: '💼' },
+  { tag: 'photography', label: 'Photography', icon: '📸' },
+];
 
 export function ChatPage() {
   const { session, refreshSession } = useSession();
@@ -831,7 +848,7 @@ export function ChatPage() {
               )
             )}
 
-            {/* 2. Voice icon ONLY (in header) */}
+            {/* 2. Voice compact pill with icon + small "Voice" label (in header) */}
             {session.voiceEnabled !== false && (
               <button
                 type="button"
@@ -851,7 +868,7 @@ export function ChatPage() {
                     : 'Turn off push-to-talk voice'
                 }
                 title={voice.voiceState === 'off' ? 'Push-to-Talk Voice' : 'Turn off voice'}
-                className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-opacity hover:opacity-85 disabled:opacity-45"
+                className="inline-flex h-9 cursor-pointer items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition-opacity hover:opacity-85 disabled:opacity-45"
                 style={
                   voice.voiceState !== 'off'
                     ? {
@@ -866,10 +883,11 @@ export function ChatPage() {
                 }
               >
                 {voice.micPrompting ? (
-                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                  <Loader2 size={13} className="animate-spin" aria-hidden="true" />
                 ) : (
-                  <Radio size={17} aria-hidden="true" />
+                  <Radio size={14} aria-hidden="true" />
                 )}
+                <span>{voice.micPrompting ? 'Mic...' : 'Voice'}</span>
               </button>
             )}
 
@@ -1345,22 +1363,99 @@ export function ChatPage() {
         <>
       {/* Main chat stage */}
       {phase === 'idle' && (
-        <section className="hw-glass flex flex-1 flex-col items-center justify-center overflow-y-auto rounded-[28px] p-5 text-center sm:p-8">
-          <span className="hw-surface-muted inline-flex h-14 w-14 items-center justify-center rounded-2xl">
-            <MessageSquareText size={26} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
-          </span>
-          <h1 className="mt-4 text-2xl font-bold tracking-tight">Ready to talk?</h1>
-          <p className="mt-1.5 max-w-md text-sm hw-text-muted">
-            Pick up to 3 optional interests (auto-falls back to random after 15s) or match with any
-            verified WUBian right away.
-          </p>
+        <section className="hw-glass flex flex-1 flex-col items-center justify-start overflow-y-auto rounded-[28px] p-5 text-center sm:justify-center sm:p-7">
+          <div className="w-full max-w-md text-left">
+            <div className="flex items-center gap-3">
+              <span className="hw-surface-muted inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl">
+                <MessageSquareText size={22} style={{ color: 'var(--hw-accent)' }} aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Match by interests</h1>
+                <p className="text-xs leading-snug hw-text-muted">
+                  Pick up to {MAX_INTERESTS} optional topics. Falls back to any WUBian after 15s.
+                </p>
+              </div>
+            </div>
 
-          <div className="mt-5 w-full max-w-md space-y-3 text-left">
-            <label htmlFor="interest-input" className="block text-xs font-semibold hw-text-muted">
-              Optional interests ({interests.length}/{MAX_INTERESTS})
-            </label>
+            <div className="mt-5 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider hw-text-muted">
+                Campus Interests
+              </span>
+              <span
+                className="text-xs font-bold"
+                style={{ color: interests.length > 0 ? 'var(--hw-accent)' : 'var(--hw-text-muted)' }}
+              >
+                {interests.length}/{MAX_INTERESTS} selected
+              </span>
+            </div>
 
-            <div className="flex gap-2">
+            {/* Tactile selectable glass interest chips */}
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {CAMPUS_INTEREST_CHIPS.map((chip) => {
+                const selected = interests.includes(chip.tag);
+                const maxedOut = !selected && interests.length >= MAX_INTERESTS;
+                return (
+                  <button
+                    key={chip.tag}
+                    type="button"
+                    disabled={maxedOut}
+                    onClick={() => (selected ? removeInterest(chip.tag) : addInterest(chip.tag))}
+                    aria-pressed={selected}
+                    className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs sm:text-[13px] font-semibold transition-all active:scale-95 ${
+                      maxedOut ? 'cursor-not-allowed opacity-40' : 'hover:opacity-90'
+                    }`}
+                    style={
+                      selected
+                        ? {
+                            borderColor: 'var(--hw-accent)',
+                            backgroundColor: 'var(--hw-surface-muted)',
+                            color: 'var(--hw-accent)',
+                            boxShadow: '0 0 0 1px var(--hw-accent)',
+                          }
+                        : {
+                            borderColor: 'var(--hw-border)',
+                            backgroundColor: 'var(--hw-surface-muted)',
+                            color: 'var(--hw-text)',
+                          }
+                    }
+                  >
+                    <span aria-hidden="true" className="text-sm leading-none">
+                      {chip.icon}
+                    </span>
+                    <span>{chip.label}</span>
+                    {selected && <Check size={13} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+
+              {/* Any custom-typed tags not in the preset chip list */}
+              {interests
+                .filter((tag) => !CAMPUS_INTEREST_CHIPS.some((c) => c.tag === tag))
+                .map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => removeInterest(tag)}
+                    aria-pressed="true"
+                    className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all active:scale-95"
+                    style={{
+                      borderColor: 'var(--hw-accent)',
+                      backgroundColor: 'var(--hw-surface-muted)',
+                      color: 'var(--hw-accent)',
+                      boxShadow: '0 0 0 1px var(--hw-accent)',
+                    }}
+                  >
+                    <span>#{tag}</span>
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                ))}
+            </div>
+
+            {/* Compact optional custom interest input */}
+            <div className="mt-3.5 flex gap-2">
+              <label htmlFor="interest-input" className="visually-hidden">
+                Add custom interest
+              </label>
               <input
                 id="interest-input"
                 type="text"
@@ -1375,62 +1470,20 @@ export function ChatPage() {
                     addInterest(interestInput);
                   }
                 }}
-                placeholder="e.g. cse, cricket, music..."
-                className="hw-input flex-1 rounded-2xl border px-3.5 py-2 text-sm"
+                placeholder="Or type a custom interest (e.g. eee, debate)..."
+                className="hw-input flex-1 rounded-2xl border px-3.5 py-2 text-xs sm:text-sm"
+                style={{ minHeight: '40px' }}
               />
               <button
                 type="button"
                 disabled={interests.length >= MAX_INTERESTS || !interestInput.trim()}
                 onClick={() => addInterest(interestInput)}
-                className="inline-flex min-h-12 cursor-pointer items-center gap-1 rounded-2xl border px-4 text-xs font-semibold disabled:opacity-45"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1 rounded-2xl border px-3.5 text-xs font-semibold disabled:opacity-45"
                 style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
               >
-                <Plus size={15} aria-hidden="true" />
+                <Plus size={14} aria-hidden="true" />
                 Add
               </button>
-            </div>
-
-            {interests.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {interests.map((tag) => (
-                  <span
-                    key={tag}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold"
-                    style={{
-                      backgroundColor: 'var(--hw-accent)',
-                      color: 'var(--hw-accent-contrast)',
-                    }}
-                  >
-                    #{tag}
-                    <button
-                      type="button"
-                      onClick={() => removeInterest(tag)}
-                      aria-label={`Remove interest ${tag}`}
-                      className="cursor-pointer opacity-85 hover:opacity-100"
-                    >
-                      <X size={13} aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="flex flex-wrap gap-1.5">
-              {SUGGESTED_INTERESTS.map((label) => {
-                const lower = label.toLowerCase();
-                const selected = interests.includes(lower);
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    disabled={selected || interests.length >= MAX_INTERESTS}
-                    onClick={() => addInterest(lower)}
-                    className="hw-surface-muted cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-opacity hover:opacity-80 disabled:opacity-40"
-                  >
-                    + {label}
-                  </button>
-                );
-              })}
             </div>
           </div>
 
@@ -1444,13 +1497,13 @@ export function ChatPage() {
             type="button"
             onClick={handleFindMatch}
             disabled={!socketConnected}
-            className="hw-btn-primary mt-6 inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full px-7 py-3 text-sm font-bold disabled:opacity-50"
+            className="hw-btn-primary mt-5 inline-flex min-h-12 w-full max-w-md cursor-pointer items-center justify-center gap-2 rounded-full px-7 py-3 text-sm font-bold disabled:opacity-50"
           >
             <Search size={18} aria-hidden="true" />
             {interests.length > 0 ? 'Match by Interests' : 'Find a Random WUBian'}
           </button>
 
-          <p className="mt-4 text-[11px] hw-text-muted">
+          <p className="mt-3.5 text-[11px] hw-text-muted">
             Stranger chats are never saved. Only opted-in friend chats are saved on this device.
           </p>
         </section>

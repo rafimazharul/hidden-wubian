@@ -33,7 +33,14 @@ export function BrandLogo({ size = 36, showWordmark = true }) {
         <circle cx="24" cy="13" r="2.2" fill="#fbbf24" />
       </svg>
       {showWordmark && (
-        <span className="text-base font-bold tracking-tight leading-none">Hidden WUBian</span>
+        <span className="flex flex-col leading-tight">
+          <span className="text-[15px] sm:text-base font-bold tracking-tight whitespace-nowrap leading-tight">
+            Hidden WUBian
+          </span>
+          <span className="text-[9.5px] sm:text-[10px] font-medium hw-text-muted whitespace-nowrap leading-tight">
+            Anonymous Campus Chat
+          </span>
+        </span>
       )}
     </span>
   );
