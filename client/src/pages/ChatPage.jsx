@@ -29,6 +29,7 @@ import {
   Trash2,
   HardDrive,
   Settings,
+  Home,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { useSocket } from '../context/SocketContext.jsx';
@@ -1759,11 +1760,15 @@ export function ChatPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setPhase('idle')}
-                  className="min-h-10 cursor-pointer rounded-full border px-4 py-2 text-xs font-semibold sm:text-sm"
+                  onClick={() => {
+                    setPhase('idle');
+                    navigate('/');
+                  }}
+                  className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold sm:text-sm"
                   style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
                 >
-                  Edit Interests
+                  <Home size={15} aria-hidden="true" />
+                  Home
                 </button>
                 <button
                   type="button"
@@ -1772,7 +1777,7 @@ export function ChatPage() {
                   className="hw-btn-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold disabled:opacity-50 sm:text-sm"
                 >
                   <Search size={15} aria-hidden="true" />
-                  Find New Match
+                  Find Next
                 </button>
               </div>
             </div>

@@ -12,26 +12,24 @@ export function AnalyticsTrendChart({ analytics }) {
 
   const totals = rows.reduce(
     (acc, r) => ({
-      visits: acc.visits + (r.visits || 0),
+      chatsStarted: acc.chatsStarted + (r.chatsStarted || 0),
       uniqueVisitors: acc.uniqueVisitors + (r.uniqueVisitors || 0),
-      pageViews: acc.pageViews + (r.pageViews || 0),
-      newVisitors: acc.newVisitors + (r.newVisitors || 0),
-      returningVisitors: acc.returningVisitors + (r.returningVisitors || 0),
+      visits: acc.visits + (r.visits || 0),
     }),
-    { visits: 0, uniqueVisitors: 0, pageViews: 0, newVisitors: 0, returningVisitors: 0 }
+    { chatsStarted: 0, uniqueVisitors: 0, visits: 0 }
   );
 
   // SVG chart geometry
   const width = 640;
-  const height = 210;
+  const height = 200;
   const padX = 36;
-  const padY = 24;
+  const padY = 22;
   const plotW = width - padX * 2;
   const plotH = height - padY * 2;
 
   const maxVal = Math.max(
     1,
-    ...rows.map((r) => Math.max(r.visits || 0, r.uniqueVisitors || 0, r.pageViews || 0))
+    ...rows.map((r) => Math.max(r.chatsStarted || 0, r.uniqueVisitors || 0))
   );
 
   const pointX = (idx) => {
@@ -47,10 +45,9 @@ export function AnalyticsTrendChart({ analytics }) {
     <section className="hw-glass rounded-3xl p-5 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold">Traffic Analytics</h2>
+          <h2 className="text-base font-bold">Chats & Visitors</h2>
           <p className="text-xs hw-text-muted">
-            {analytics?.note ||
-              'Unique visitors are approximate (counted by anonymous browser cookie ID).'}
+            Chats started and approximate unique visitors by anonymous cookie ID.
           </p>
         </div>
         <div className="flex items-center gap-1 rounded-full hw-surface-muted p-1">
@@ -69,47 +66,38 @@ export function AnalyticsTrendChart({ analytics }) {
         </div>
       </div>
 
-      {/* Period totals */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      {/* Period totals (essential 3 metrics only) */}
+      <div className="grid grid-cols-3 gap-3">
         <div className="hw-surface-muted rounded-2xl p-3">
-          <div className="text-[11px] hw-text-muted">Visits</div>
-          <div className="mt-0.5 text-lg font-bold">{totals.visits}</div>
-        </div>
-        <div className="hw-surface-muted rounded-2xl p-3">
-          <div className="text-[11px] hw-text-muted">Approx. Unique</div>
+          <div className="text-[11px] hw-text-muted">Chats</div>
           <div className="mt-0.5 text-lg font-bold" style={{ color: 'var(--hw-accent)' }}>
-            {totals.uniqueVisitors}
+            {totals.chatsStarted}
           </div>
         </div>
         <div className="hw-surface-muted rounded-2xl p-3">
-          <div className="text-[11px] hw-text-muted">Page Views</div>
-          <div className="mt-0.5 text-lg font-bold">{totals.pageViews}</div>
+          <div className="text-[11px] hw-text-muted">Approx. Unique</div>
+          <div className="mt-0.5 text-lg font-bold">{totals.uniqueVisitors}</div>
         </div>
         <div className="hw-surface-muted rounded-2xl p-3">
-          <div className="text-[11px] hw-text-muted">New Visitors</div>
-          <div className="mt-0.5 text-lg font-bold">{totals.newVisitors}</div>
-        </div>
-        <div className="hw-surface-muted rounded-2xl p-3">
-          <div className="text-[11px] hw-text-muted">Returning</div>
-          <div className="mt-0.5 text-lg font-bold">{totals.returningVisitors}</div>
+          <div className="text-[11px] hw-text-muted">Visits</div>
+          <div className="mt-0.5 text-lg font-bold">{totals.visits}</div>
         </div>
       </div>
 
       {rows.length === 0 ? (
         <div className="hw-surface-muted rounded-2xl p-6 text-center text-sm hw-text-muted">
-          No traffic data recorded for this period yet.
+          No activity data recorded for this period yet.
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Pure SVG trend chart */}
+          {/* Clean 2-line SVG trend chart */}
           <div className="hw-surface-muted overflow-x-auto rounded-2xl p-3">
             <svg
               viewBox={`0 0 ${width} ${height}`}
               role="img"
-              aria-label={`Traffic trend chart for ${period} period`}
+              aria-label={`Chats and unique visitors chart for ${period} period`}
               className="w-full min-w-[420px] h-auto"
             >
-              {/* Horizontal grid lines */}
               {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
                 const y = padY + plotH * (1 - frac);
                 const val = Math.round(maxVal * frac);
@@ -138,19 +126,7 @@ export function AnalyticsTrendChart({ analytics }) {
                 );
               })}
 
-              {/* Page views line */}
-              {rows.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#60a5fa"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={buildPolyline('pageViews')}
-                />
-              )}
-
-              {/* Visits line */}
+              {/* Unique visitors line */}
               {rows.length > 1 && (
                 <polyline
                   fill="none"
@@ -158,11 +134,11 @@ export function AnalyticsTrendChart({ analytics }) {
                   strokeWidth="2.2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  points={buildPolyline('visits')}
+                  points={buildPolyline('uniqueVisitors')}
                 />
               )}
 
-              {/* Approx. unique visitors line */}
+              {/* Chats started line */}
               {rows.length > 1 && (
                 <polyline
                   fill="none"
@@ -170,21 +146,17 @@ export function AnalyticsTrendChart({ analytics }) {
                   strokeWidth="2.8"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  points={buildPolyline('uniqueVisitors')}
+                  points={buildPolyline('chatsStarted')}
                 />
               )}
 
-              {/* Data points */}
               {rows.map((r, idx) => (
                 <g key={r.label}>
-                  <circle cx={pointX(idx)} cy={pointY(r.pageViews || 0)} r="3" fill="#60a5fa">
-                    <title>{`${r.label}: ${r.pageViews} page views`}</title>
+                  <circle cx={pointX(idx)} cy={pointY(r.uniqueVisitors || 0)} r="3.2" fill="#f59e0b">
+                    <title>{`${r.label}: ${r.uniqueVisitors} approx. unique visitors`}</title>
                   </circle>
-                  <circle cx={pointX(idx)} cy={pointY(r.visits || 0)} r="3" fill="#f59e0b">
-                    <title>{`${r.label}: ${r.visits} visits`}</title>
-                  </circle>
-                  <circle cx={pointX(idx)} cy={pointY(r.uniqueVisitors || 0)} r="3.6" fill="#0d9488">
-                    <title>{`${r.label}: ${r.uniqueVisitors} approx. unique (${r.newVisitors} new, ${r.returningVisitors} returning)`}</title>
+                  <circle cx={pointX(idx)} cy={pointY(r.chatsStarted || 0)} r="3.8" fill="#0d9488">
+                    <title>{`${r.label}: ${r.chatsStarted} chats started`}</title>
                   </circle>
                   {(idx === 0 ||
                     idx === rows.length - 1 ||
@@ -207,30 +179,24 @@ export function AnalyticsTrendChart({ analytics }) {
             <div className="mt-2 flex flex-wrap items-center justify-center gap-4 text-xs hw-text-muted">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#0d9488' }} />
-                Approx. Unique Visitors
+                Chats Started
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#f59e0b' }} />
-                Visits
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#60a5fa' }} />
-                Page Views
+                Approx. Unique Visitors
               </span>
             </div>
           </div>
 
-          {/* New vs Returning compact breakdown table */}
+          {/* Compact breakdown table */}
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b hw-text-muted" style={{ borderColor: 'var(--hw-border)' }}>
                   <th className="py-2 pr-3 font-semibold">Period</th>
-                  <th className="py-2 pr-3 font-semibold">Visits</th>
+                  <th className="py-2 pr-3 font-semibold">Chats</th>
                   <th className="py-2 pr-3 font-semibold">Approx. Unique</th>
-                  <th className="py-2 pr-3 font-semibold">Page Views</th>
-                  <th className="py-2 pr-3 font-semibold">New</th>
-                  <th className="py-2 font-semibold">Returning</th>
+                  <th className="py-2 font-semibold">Visits</th>
                 </tr>
               </thead>
               <tbody>
@@ -241,13 +207,11 @@ export function AnalyticsTrendChart({ analytics }) {
                     style={{ borderColor: 'var(--hw-border)' }}
                   >
                     <td className="py-2 pr-3 font-medium">{r.label}</td>
-                    <td className="py-2 pr-3">{r.visits}</td>
                     <td className="py-2 pr-3 font-semibold" style={{ color: 'var(--hw-accent)' }}>
-                      {r.uniqueVisitors}
+                      {r.chatsStarted}
                     </td>
-                    <td className="py-2 pr-3">{r.pageViews}</td>
-                    <td className="py-2 pr-3">{r.newVisitors}</td>
-                    <td className="py-2">{r.returningVisitors}</td>
+                    <td className="py-2 pr-3">{r.uniqueVisitors}</td>
+                    <td className="py-2">{r.visits}</td>
                   </tr>
                 ))}
               </tbody>

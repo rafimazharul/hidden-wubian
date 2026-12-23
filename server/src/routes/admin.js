@@ -16,7 +16,7 @@ import {
   SiteConfig,
   hashCampusAnswer,
 } from '../models/index.js';
-import { getDayKey } from '../utils/dateKey.js';
+import { getDayKey, getIsoWeekKey } from '../utils/dateKey.js';
 import { getClientIp } from '../utils/clientIp.js';
 import {
   invalidateBlockCachePair,
@@ -210,7 +210,14 @@ export function createAdminRouter({
       ] = await Promise.all([
         DailyStats.findOne({ date: todayKey }).lean(),
         DailyStats.aggregate([
-          { $group: { _id: null, totalChats: { $sum: '$chatsStarted' } } },
+          {
+            $group: {
+              _id: null,
+              totalChats: { $sum: '$chatsStarted' },
+              randomChats: { $sum: '$randomChats' },
+              friendChats: { $sum: '$friendChats' },
+            },
+          },
         ]),
         Friendship.countDocuments({ status: 'accepted' }),
         Report.countDocuments({ status: 'open' }),
@@ -230,6 +237,8 @@ export function createAdminRouter({
         live,
         chatsToday: todayStats?.chatsStarted || 0,
         chatsTotal: totalChatsAgg[0]?.totalChats || 0,
+        randomChatsTotal: totalChatsAgg[0]?.randomChats || 0,
+        friendChatsTotal: totalChatsAgg[0]?.friendChats || 0,
         friendshipsTotal: totalFriendships,
         openReports,
         totalReports,
@@ -269,12 +278,12 @@ export function createAdminRouter({
         PeriodStats.find({ periodType: 'week' })
           .sort({ periodKey: -1 })
           .limit(12)
-          .select('periodKey visits uniqueVisitors pageViews newVisitors returningVisitors -_id')
+          .select('periodKey visits uniqueVisitors pageViews newVisitors returningVisitors chatsStarted -_id')
           .lean(),
         PeriodStats.find({ periodType: 'month' })
           .sort({ periodKey: -1 })
           .limit(12)
-          .select('periodKey visits uniqueVisitors pageViews newVisitors returningVisitors -_id')
+          .select('periodKey visits uniqueVisitors pageViews newVisitors returningVisitors chatsStarted -_id')
           .lean(),
       ]);
 
@@ -288,23 +297,42 @@ export function createAdminRouter({
         chatsStarted: d.chatsStarted || 0,
       }));
 
-      const weekly = weeklyDocs.reverse().map((w) => ({
-        label: w.periodKey.replace(/^week:/, ''),
-        visits: w.visits || 0,
-        uniqueVisitors: w.uniqueVisitors || 0,
-        pageViews: w.pageViews || 0,
-        newVisitors: w.newVisitors || 0,
-        returningVisitors: w.returningVisitors || 0,
-      }));
+      // Fallback chat totals from DailyStats for older PeriodStats rows created before chatsStarted was tracked there
+      const dailyChatsByWeek = new Map();
+      const dailyChatsByMonth = new Map();
+      for (const d of daily) {
+        const dt = new Date(`${d.label}T12:00:00+06:00`);
+        const wk = getIsoWeekKey(dt);
+        const mo = d.label.slice(0, 7);
+        dailyChatsByWeek.set(wk, (dailyChatsByWeek.get(wk) || 0) + d.chatsStarted);
+        dailyChatsByMonth.set(mo, (dailyChatsByMonth.get(mo) || 0) + d.chatsStarted);
+      }
 
-      const monthly = monthlyDocs.reverse().map((m) => ({
-        label: m.periodKey.replace(/^month:/, ''),
-        visits: m.visits || 0,
-        uniqueVisitors: m.uniqueVisitors || 0,
-        pageViews: m.pageViews || 0,
-        newVisitors: m.newVisitors || 0,
-        returningVisitors: m.returningVisitors || 0,
-      }));
+      const weekly = weeklyDocs.reverse().map((w) => {
+        const label = w.periodKey.replace(/^week:/, '');
+        return {
+          label,
+          visits: w.visits || 0,
+          uniqueVisitors: w.uniqueVisitors || 0,
+          pageViews: w.pageViews || 0,
+          newVisitors: w.newVisitors || 0,
+          returningVisitors: w.returningVisitors || 0,
+          chatsStarted: Math.max(w.chatsStarted || 0, dailyChatsByWeek.get(label) || 0),
+        };
+      });
+
+      const monthly = monthlyDocs.reverse().map((m) => {
+        const label = m.periodKey.replace(/^month:/, '');
+        return {
+          label,
+          visits: m.visits || 0,
+          uniqueVisitors: m.uniqueVisitors || 0,
+          pageViews: m.pageViews || 0,
+          newVisitors: m.newVisitors || 0,
+          returningVisitors: m.returningVisitors || 0,
+          chatsStarted: Math.max(m.chatsStarted || 0, dailyChatsByMonth.get(label) || 0),
+        };
+      });
 
       return res.json({
         note: 'Unique visitors are approximate (counted per anonymous browser cookie ID).',

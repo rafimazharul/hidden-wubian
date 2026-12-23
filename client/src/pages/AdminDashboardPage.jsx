@@ -7,7 +7,6 @@ import {
   Ban,
   Settings,
   BarChart3,
-  ScrollText,
   Eye,
   CheckCircle2,
   AlertCircle,
@@ -18,12 +17,11 @@ import {
 import { AnalyticsTrendChart } from '../components/AnalyticsTrendChart.jsx';
 
 const TABS = [
-  { id: 'overview', label: 'Overview & Traffic', icon: BarChart3 },
+  { id: 'overview', label: 'Overview', icon: BarChart3 },
   { id: 'reports', label: 'Reports', icon: ShieldAlert },
   { id: 'feedback', label: 'Feedback', icon: MessageSquarePlus },
   { id: 'bans', label: 'Bans & Blocks', icon: Ban },
-  { id: 'controls', label: 'Site & Moderation', icon: Settings },
-  { id: 'audit', label: 'Audit Log', icon: ScrollText },
+  { id: 'controls', label: 'Settings', icon: Settings },
 ];
 
 function parseWordTextarea(text) {
@@ -59,7 +57,6 @@ export function AdminDashboardPage() {
   const [userBlocks, setUserBlocks] = useState([]);
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [feedbackFilter, setFeedbackFilter] = useState('all');
-  const [auditLogs, setAuditLogs] = useState([]);
 
   // Controlled form state for Site & Moderation Controls
   const [campusQuestions, setCampusQuestions] = useState([]);
@@ -107,14 +104,13 @@ export function AdminDashboardPage() {
     async (statusFilter = reportFilter, fbFilter = feedbackFilter) => {
       setRefreshing(true);
       try {
-        const [ov, an, rep, fb, ban, blk, aud] = await Promise.all([
+        const [ov, an, rep, fb, ban, blk] = await Promise.all([
           adminFetch('/api/admin/overview'),
           adminFetch('/api/admin/analytics'),
           adminFetch(`/api/admin/reports?status=${encodeURIComponent(statusFilter)}`),
           adminFetch(`/api/admin/feedback?status=${encodeURIComponent(fbFilter)}`),
           adminFetch('/api/admin/users/banned'),
           adminFetch('/api/admin/blocks'),
-          adminFetch('/api/admin/audit-logs'),
         ]);
 
         if (ov.ok) {
@@ -143,7 +139,6 @@ export function AdminDashboardPage() {
         if (fb.ok) setFeedbackItems(fb.data.feedback || []);
         if (ban.ok) setBannedUsers(ban.data.users || []);
         if (blk.ok) setUserBlocks(blk.data.blocks || []);
-        if (aud.ok) setAuditLogs(aud.data.logs || []);
       } finally {
         setRefreshing(false);
       }
@@ -487,20 +482,44 @@ export function AdminDashboardPage() {
         })}
       </div>
 
-      {/* TAB 1: Overview & Traffic Analytics */}
+      {/* TAB 1: Overview */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {[
-              { label: 'Online Users', value: overview?.live?.onlineUsers ?? 0, accent: true },
-              { label: 'Waiting in Queue', value: overview?.live?.waitingUsers ?? 0 },
-              { label: 'Active Chats', value: overview?.live?.activeChats ?? 0, accent: true },
-              { label: 'Chats Today', value: overview?.chatsToday ?? 0 },
-              { label: 'Total Chats', value: overview?.chatsTotal ?? 0 },
-              { label: 'Friendships', value: overview?.friendshipsTotal ?? 0 },
-              { label: 'Open Reports', value: overview?.openReports ?? 0 },
-              { label: 'New Feedback', value: overview?.newFeedbackCount ?? 0, accent: (overview?.newFeedbackCount || 0) > 0 },
-              { label: 'Banned Sessions', value: overview?.bannedUsersCount ?? 0 },
+              {
+                label: 'Total Chats',
+                value: overview?.chatsTotal ?? 0,
+                sub: `Random ${overview?.randomChatsTotal ?? 0} · Friend ${overview?.friendChatsTotal ?? 0}`,
+                accent: true,
+              },
+              {
+                label: 'Chats Today',
+                value: overview?.chatsToday ?? 0,
+                sub: 'Started today',
+              },
+              {
+                label: 'Online Users',
+                value: overview?.live?.onlineUsers ?? 0,
+                sub: `${overview?.live?.activeChats ?? 0} active · ${overview?.live?.waitingUsers ?? 0} waiting`,
+                accent: true,
+              },
+              {
+                label: 'Friendships',
+                value: overview?.friendshipsTotal ?? 0,
+                sub: 'Accepted friends',
+              },
+              {
+                label: 'Open Reports',
+                value: overview?.openReports ?? 0,
+                sub: `${overview?.bannedUsersCount ?? 0} banned`,
+              },
+              {
+                label: 'New Feedback',
+                value: overview?.newFeedbackCount ?? 0,
+                sub: `${overview?.totalFeedbackCount ?? 0} total`,
+                accent: (overview?.newFeedbackCount || 0) > 0,
+              },
             ].map((card) => (
               <div key={card.label} className="hw-glass rounded-3xl p-4">
                 <div className="text-xs hw-text-muted">{card.label}</div>
@@ -510,6 +529,9 @@ export function AdminDashboardPage() {
                 >
                   {card.value}
                 </div>
+                {card.sub && (
+                  <div className="mt-1 text-[11px] hw-text-muted">{card.sub}</div>
+                )}
               </div>
             ))}
           </div>
@@ -1083,45 +1105,6 @@ export function AdminDashboardPage() {
             </button>
           </form>
         </div>
-      )}
-
-      {/* TAB 5: Audit Log */}
-      {activeTab === 'audit' && (
-        <section className="hw-glass rounded-3xl p-5 sm:p-6 space-y-3">
-          <h2 className="text-base font-bold">Admin Audit Log</h2>
-          {auditLogs.length === 0 ? (
-            <p className="text-sm hw-text-muted">No admin actions logged yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b hw-text-muted" style={{ borderColor: 'var(--hw-border)' }}>
-                    <th className="py-2 pr-3 font-semibold">Time</th>
-                    <th className="py-2 pr-3 font-semibold">Action</th>
-                    <th className="py-2 pr-3 font-semibold">Target</th>
-                    <th className="py-2 font-semibold">Details</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {auditLogs.map((log) => (
-                    <tr
-                      key={log.id}
-                      className="border-b"
-                      style={{ borderColor: 'var(--hw-border)' }}
-                    >
-                      <td className="py-2 pr-3 whitespace-nowrap hw-text-muted">
-                        {formatDateTime(log.createdAt)}
-                      </td>
-                      <td className="py-2 pr-3 font-mono font-semibold">{log.action}</td>
-                      <td className="py-2 pr-3 font-mono hw-text-muted">{log.targetId || '—'}</td>
-                      <td className="py-2">{log.details}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
       )}
     </div>
   );

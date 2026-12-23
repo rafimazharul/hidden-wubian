@@ -4,14 +4,29 @@ import { getDatabaseState } from '../db/connect.js';
 
 export async function recordChatStarted(chatType = 'random') {
   if (!getDatabaseState().connected) return;
-  const date = getDayKey();
+  const now = new Date();
+  const date = getDayKey(now);
+  const weekKey = getIsoWeekKey(now);
+  const monthKey = getMonthKey(now);
   const inc = {
     chatsStarted: 1,
     ...(chatType === 'friend' ? { friendChats: 1 } : { randomChats: 1 }),
   };
 
   try {
-    await DailyStats.updateOne({ date }, { $inc: inc }, { upsert: true });
+    await Promise.all([
+      DailyStats.updateOne({ date }, { $inc: inc }, { upsert: true }),
+      PeriodStats.updateOne(
+        { periodKey: `week:${weekKey}` },
+        { $setOnInsert: { periodType: 'week' }, $inc: { chatsStarted: 1 } },
+        { upsert: true }
+      ),
+      PeriodStats.updateOne(
+        { periodKey: `month:${monthKey}` },
+        { $setOnInsert: { periodType: 'month' }, $inc: { chatsStarted: 1 } },
+        { upsert: true }
+      ),
+    ]);
   } catch (err) {
     console.error(`[STATS] Failed to record chat start: ${err?.message}`);
   }

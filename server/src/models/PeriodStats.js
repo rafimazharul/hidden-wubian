@@ -18,6 +18,7 @@ const periodStatsSchema = new mongoose.Schema(
     uniqueVisitors: { type: Number, default: 0, min: 0 },
     newVisitors: { type: Number, default: 0, min: 0 },
     returningVisitors: { type: Number, default: 0, min: 0 },
+    chatsStarted: { type: Number, default: 0, min: 0 },
   },
   {
     timestamps: true,
