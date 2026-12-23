@@ -1,5 +1,25 @@
 import mongoose from 'mongoose';
 
+const campusQuestionItemSchema = new mongoose.Schema(
+  {
+    prompt: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 240,
+    },
+    options: {
+      type: [String],
+      default: [],
+    },
+    answerHash: {
+      type: String,
+      required: true,
+    },
+  },
+  { _id: false }
+);
+
 const siteConfigSchema = new mongoose.Schema(
   {
     _id: {
@@ -15,6 +35,10 @@ const siteConfigSchema = new mongoose.Schema(
     campusAnswerHash: {
       type: String,
       required: true,
+    },
+    campusQuestions: {
+      type: [campusQuestionItemSchema],
+      default: [],
     },
     maintenanceMode: {
       type: Boolean,

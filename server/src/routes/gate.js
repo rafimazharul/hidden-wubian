@@ -9,10 +9,9 @@ import { getClientIp } from '../utils/clientIp.js';
 import { createSocketToken, SOCKET_TOKEN_TTL_SECONDS } from '../utils/socketToken.js';
 
 const verifySchema = z.object({
-  answer: z.string().trim().min(1, 'Please enter an answer.').max(120, 'Answer is too long.'),
-  isAdult: z.literal(true, {
-    error: 'You must confirm that you are 18 years or older.',
-  }),
+  step: z.number().int().min(0).max(9).optional(),
+  answer: z.string().trim().min(1, 'Please select or enter an answer.').max(120, 'Answer is too long.'),
+  isAdult: z.boolean().optional(),
 });
 
 export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
@@ -57,9 +56,22 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
           ? user.restrictedUntil
           : null;
 
+      const publicQuestions = Array.isArray(config?.campusQuestions)
+        ? config.campusQuestions.map((q) => ({
+            prompt: q.prompt,
+            options: Array.isArray(q.options) ? q.options : [],
+          }))
+        : [];
+      const totalQuestions = publicQuestions.length;
+      const passedCount = user.gateVerified
+        ? totalQuestions
+        : Math.min(Math.max(0, Number(user.gatePassedCount || 0)), totalQuestions);
+
       return res.json({
         gateVerified: Boolean(user.gateVerified && user.ageConfirmed),
         ageConfirmed: Boolean(user.ageConfirmed),
+        gatePassedCount: passedCount,
+        gateTotalQuestions: totalQuestions,
         banned: Boolean(user.banned),
         banReason: user.banned ? user.banReason || 'Community rules violation' : '',
         restrictedUntil,
@@ -67,7 +79,11 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
         maintenanceMessage: config?.maintenanceMessage || '',
         announcement: config?.announcement || '',
         voiceEnabled: config?.voiceEnabled !== false,
-        campusQuestion: config?.campusQuestion || 'What is the short name of our university?',
+        campusQuestion:
+          publicQuestions[0]?.prompt ||
+          config?.campusQuestion ||
+          'What is the short name of our university?',
+        campusQuestions: publicQuestions,
       });
     } catch (err) {
       return next(err);
@@ -91,7 +107,7 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
       }
 
       const config = await SiteConfig.findById('global')
-        .select('campusAnswerHash maintenanceMode maintenanceMessage')
+        .select('campusAnswerHash campusQuestions maintenanceMode maintenanceMessage')
         .lean();
 
       if (!config) {
@@ -102,6 +118,99 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
         return res.status(503).json({
           error: config.maintenanceMessage || 'Hidden WUBian is currently under maintenance.',
           maintenanceMode: true,
+        });
+      }
+
+      const questions = Array.isArray(config.campusQuestions) ? config.campusQuestions : [];
+
+      // Step-by-step MCQ verification mode (1 of 3 -> 2 of 3 -> 3 of 3 passed!)
+      if (typeof parsed.data.step === 'number' && questions.length > 0) {
+        const totalQuestions = questions.length;
+        const currentPassed = Math.min(
+          Math.max(0, Number(req.anonUser.gatePassedCount || 0)),
+          totalQuestions
+        );
+        const expectedStep = Math.min(currentPassed, totalQuestions - 1);
+
+        if (parsed.data.step !== expectedStep) {
+          return res.status(400).json({
+            error: `Please answer question ${expectedStep + 1} of ${totalQuestions} first.`,
+            passedCount: currentPassed,
+            totalQuestions,
+          });
+        }
+
+        const isFinalStep = parsed.data.step === totalQuestions - 1;
+        if (isFinalStep && parsed.data.isAdult !== true) {
+          return res.status(400).json({
+            error: 'Please confirm that you are a university student and agree to the Community Rules.',
+          });
+        }
+
+        const currentQuestion = questions[parsed.data.step];
+        const isCorrect = await verifyCampusAnswer(parsed.data.answer, currentQuestion?.answerHash);
+        if (!isCorrect) {
+          return res.status(403).json({
+            error: 'Incorrect answer. Please try again.',
+            passedCount: currentPassed,
+            totalQuestions,
+          });
+        }
+
+        const nextPassed = parsed.data.step + 1;
+        if (!isFinalStep) {
+          await AnonUser.updateOne(
+            { anonId: req.anonId },
+            {
+              $set: {
+                gatePassedCount: nextPassed,
+                lastSeenAt: new Date(),
+              },
+            }
+          );
+          return res.json({
+            ok: true,
+            stepPassed: true,
+            verified: false,
+            passedCount: nextPassed,
+            totalQuestions,
+            message: `${nextPassed} of ${totalQuestions} passed!`,
+          });
+        }
+
+        await AnonUser.updateOne(
+          { anonId: req.anonId },
+          {
+            $set: {
+              gateVerified: true,
+              ageConfirmed: true,
+              gatePassedCount: totalQuestions,
+              gateVerifiedAt: new Date(),
+              lastSeenAt: new Date(),
+            },
+          }
+        );
+
+        setCachedUserStatus(req.anonId, {
+          gateVerified: true,
+          ageConfirmed: true,
+          banned: false,
+        });
+
+        return res.json({
+          ok: true,
+          stepPassed: true,
+          verified: true,
+          passedCount: totalQuestions,
+          totalQuestions,
+          message: `${totalQuestions} of ${totalQuestions} passed!`,
+        });
+      }
+
+      // Legacy single-question fallback
+      if (parsed.data.isAdult !== true) {
+        return res.status(400).json({
+          error: 'You must confirm that you agree to the Community Rules.',
         });
       }
 
@@ -118,6 +227,7 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
           $set: {
             gateVerified: true,
             ageConfirmed: true,
+            gatePassedCount: questions.length || 1,
             gateVerifiedAt: new Date(),
             lastSeenAt: new Date(),
           },

@@ -57,8 +57,7 @@ export function AdminDashboardPage() {
   const [auditLogs, setAuditLogs] = useState([]);
 
   // Controlled form state for Site & Moderation Controls
-  const [campusQuestion, setCampusQuestion] = useState('');
-  const [campusAnswer, setCampusAnswer] = useState('');
+  const [campusQuestions, setCampusQuestions] = useState([]);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceMessage, setMaintenanceMessage] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -114,7 +113,17 @@ export function AdminDashboardPage() {
 
         if (ov.ok) {
           setOverview(ov.data);
-          setCampusQuestion(ov.data.config?.campusQuestion || '');
+          const qs = Array.isArray(ov.data.config?.campusQuestions)
+            ? ov.data.config.campusQuestions.map((q) => ({
+                prompt: q.prompt || '',
+                options:
+                  Array.isArray(q.options) && q.options.length === 4
+                    ? [...q.options]
+                    : ['', '', '', ''],
+                answer: '',
+              }))
+            : [];
+          setCampusQuestions(qs);
           setMaintenanceMode(Boolean(ov.data.config?.maintenanceMode));
           setMaintenanceMessage(ov.data.config?.maintenanceMessage || '');
           setAnnouncement(ov.data.config?.announcement || '');
@@ -235,19 +244,36 @@ export function AdminDashboardPage() {
     }
   }
 
+  function updateCampusQuestionField(index, field, value) {
+    setCampusQuestions((prev) =>
+      prev.map((q, i) => (i === index ? { ...q, [field]: value } : q))
+    );
+  }
+
+  function updateCampusQuestionOption(qIndex, optIndex, value) {
+    setCampusQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== qIndex) return q;
+        const nextOpts = [...q.options];
+        nextOpts[optIndex] = value;
+        return { ...q, options: nextOpts };
+      })
+    );
+  }
+
   async function handleSaveCampusGate(e) {
     e.preventDefault();
     const res = await adminFetch('/api/admin/config/campus-gate', {
       method: 'PUT',
-      body: { campusQuestion, campusAnswer },
+      body: { campusQuestions },
     });
     if (res.ok) {
-      setCampusAnswer('');
+      setCampusQuestions((prev) => prev.map((q) => ({ ...q, answer: '' })));
       flash(
         'ok',
         res.data.answerChanged
-          ? 'Campus question and answer hash updated.'
-          : 'Campus question updated.'
+          ? 'Campus MCQ questions and answer hashes updated.'
+          : 'Campus MCQ questions updated.'
       );
       await loadAll();
     } else {
@@ -726,40 +752,69 @@ export function AdminDashboardPage() {
       {activeTab === 'controls' && (
         <div className="grid gap-5 lg:grid-cols-2">
           <form onSubmit={handleSaveCampusGate} className="hw-glass rounded-3xl p-5 sm:p-6 space-y-4">
-            <h2 className="text-base font-bold">Campus Gate Question & Answer</h2>
-            <div className="space-y-1.5">
-              <label htmlFor="cfg-question" className="block text-xs font-semibold">
-                Campus Question
-              </label>
-              <input
-                id="cfg-question"
-                type="text"
-                required
-                maxLength={240}
-                value={campusQuestion}
-                onChange={(e) => setCampusQuestion(e.target.value)}
-                className="hw-input w-full rounded-2xl border px-3.5 py-2.5 text-sm"
-              />
+            <div>
+              <h2 className="text-base font-bold">Campus Gate MCQ Questions ({campusQuestions.length})</h2>
+              <p className="text-xs hw-text-muted">
+                Students must pass all questions in order. Leave &ldquo;New Correct Answer&rdquo; blank to keep the existing bcrypt hash.
+              </p>
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="cfg-answer" className="block text-xs font-semibold">
-                New Answer (leave blank to keep current hash)
-              </label>
-              <input
-                id="cfg-answer"
-                type="text"
-                maxLength={120}
-                value={campusAnswer}
-                onChange={(e) => setCampusAnswer(e.target.value)}
-                placeholder="Type new answer only if changing..."
-                className="hw-input w-full rounded-2xl border px-3.5 py-2.5 text-sm"
-              />
+            <div className="space-y-4">
+              {campusQuestions.map((q, qIdx) => (
+                <div key={qIdx} className="hw-surface-muted space-y-2.5 rounded-2xl p-3.5">
+                  <div className="space-y-1">
+                    <label htmlFor={`cfg-q-${qIdx}`} className="block text-xs font-bold">
+                      Question {qIdx + 1}
+                    </label>
+                    <input
+                      id={`cfg-q-${qIdx}`}
+                      type="text"
+                      required
+                      maxLength={240}
+                      value={q.prompt}
+                      onChange={(e) => updateCampusQuestionField(qIdx, 'prompt', e.target.value)}
+                      className="hw-input w-full rounded-xl border px-3 py-2 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {q.options.map((opt, optIdx) => (
+                      <input
+                        key={optIdx}
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={opt}
+                        onChange={(e) => updateCampusQuestionOption(qIdx, optIdx, e.target.value)}
+                        placeholder={`Option ${optIdx + 1}`}
+                        className="hw-input w-full rounded-xl border px-2.5 py-1.5 text-xs"
+                      />
+                    ))}
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor={`cfg-ans-${qIdx}`} className="block text-[11px] font-semibold hw-text-muted">
+                      New Correct Answer (optional — must match one of the 4 options)
+                    </label>
+                    <select
+                      id={`cfg-ans-${qIdx}`}
+                      value={q.answer}
+                      onChange={(e) => updateCampusQuestionField(qIdx, 'answer', e.target.value)}
+                      className="hw-input w-full rounded-xl border px-3 py-1.5 text-xs"
+                    >
+                      <option value="">Keep current answer hash</option>
+                      {q.options.filter(Boolean).map((opt, optIdx) => (
+                        <option key={optIdx} value={opt}>
+                          Set correct answer: {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              ))}
             </div>
             <button
               type="submit"
               className="hw-btn-primary min-h-11 cursor-pointer rounded-full px-5 py-2.5 text-xs font-bold"
             >
-              Save Campus Gate
+              Save Campus Gate Questions
             </button>
           </form>
 

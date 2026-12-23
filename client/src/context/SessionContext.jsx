@@ -9,6 +9,8 @@ export function SessionProvider({ children }) {
     error: null,
     gateVerified: false,
     ageConfirmed: false,
+    gatePassedCount: 0,
+    gateTotalQuestions: 3,
     banned: false,
     banReason: '',
     restrictedUntil: null,
@@ -17,6 +19,7 @@ export function SessionProvider({ children }) {
     announcement: '',
     voiceEnabled: true,
     campusQuestion: '',
+    campusQuestions: [],
   });
 
   const retryTimerRef = useRef(null);
@@ -73,6 +76,8 @@ export function SessionProvider({ children }) {
         error: null,
         gateVerified: Boolean(data.gateVerified),
         ageConfirmed: Boolean(data.ageConfirmed),
+        gatePassedCount: Number(data.gatePassedCount || 0),
+        gateTotalQuestions: Number(data.gateTotalQuestions || 0),
         banned: Boolean(data.banned),
         banReason: data.banReason || '',
         restrictedUntil: data.restrictedUntil || null,
@@ -81,6 +86,7 @@ export function SessionProvider({ children }) {
         announcement: data.announcement || '',
         voiceEnabled: data.voiceEnabled !== false,
         campusQuestion: data.campusQuestion || '',
+        campusQuestions: Array.isArray(data.campusQuestions) ? data.campusQuestions : [],
       };
       setSession(next);
       return next;

@@ -207,12 +207,15 @@ test(
       const app = createApp({ gateRateLimitMax: 4 });
       const agent = request.agent(app);
 
-      // 1. Status sets signed HttpOnly cookie & returns campusQuestion without hash
+      // 1. Status sets signed HttpOnly cookie & returns 3 MCQ questions without answer hashes
       const statusRes = await agent.get('/api/gate/status');
       assert.equal(statusRes.status, 200);
       assert.equal(statusRes.body.gateVerified, false);
-      assert.ok(statusRes.body.campusQuestion);
+      assert.equal(statusRes.body.gatePassedCount, 0);
+      assert.equal(statusRes.body.campusQuestions.length, 3);
+      assert.equal(statusRes.body.campusQuestions[0].options.length, 4);
       assert.equal('campusAnswerHash' in statusRes.body, false);
+      assert.equal('answerHash' in statusRes.body.campusQuestions[0], false);
 
       const setCookie = statusRes.headers['set-cookie']?.join('; ') || '';
       assert.match(setCookie, /hw_anon_id=/);
@@ -220,38 +223,64 @@ test(
       createdAnonId = readSignedAnonIdFromCookieHeader(setCookie, env.cookieSecret);
       assert.ok(createdAnonId);
 
-      // 2. Rejects missing 18+ confirmation
-      const underageRes = await agent
+      // 2. Rejects skipping ahead to step 1 before passing step 0
+      const skipRes = await agent
         .post('/api/gate/verify')
-        .send({ answer: env.defaultCampusAnswer, isAdult: false });
-      assert.equal(underageRes.status, 400);
+        .send({ step: 1, answer: '2' });
+      assert.equal(skipRes.status, 400);
 
-      // 3. Rejects wrong answer and rate-limits after 3 failures
+      // 3. Rejects wrong answers and rate-limits after 3 failures
       const wrong1 = await agent
         .post('/api/gate/verify')
-        .send({ answer: 'definitely_wrong_1', isAdult: true });
+        .send({ step: 0, answer: 'Rooftop' });
       assert.equal(wrong1.status, 403);
       const wrong2 = await agent
         .post('/api/gate/verify')
-        .send({ answer: 'definitely_wrong_2', isAdult: true });
+        .send({ step: 0, answer: '2nd Floor' });
       assert.equal(wrong2.status, 403);
       const wrong3 = await agent
         .post('/api/gate/verify')
-        .send({ answer: 'definitely_wrong_3', isAdult: true });
+        .send({ step: 0, answer: '4th Floor' });
       assert.equal(wrong3.status, 403);
       const limited = await agent
         .post('/api/gate/verify')
-        .send({ answer: 'definitely_wrong_4', isAdult: true });
+        .send({ step: 0, answer: 'Rooftop' });
       assert.equal(limited.status, 429);
 
-      // 4. Fresh app instance accepts valid answer and persists gateVerified
+      // 4. Fresh app instance passes Q1 -> Q2 -> Q3 sequentially ("1 of 3 passed!" -> "2 of 3 passed!" -> verified)
       const app2 = createApp({ gateRateLimitMax: 5 });
+      const pass1 = await request(app2)
+        .post('/api/gate/verify')
+        .set('Cookie', statusRes.headers['set-cookie'])
+        .send({ step: 0, answer: 'Ground Floor' });
+      assert.equal(pass1.status, 200);
+      assert.equal(pass1.body.verified, false);
+      assert.equal(pass1.body.passedCount, 1);
+      assert.match(pass1.body.message, /1 of 3 passed/i);
+
+      const pass2 = await request(app2)
+        .post('/api/gate/verify')
+        .set('Cookie', statusRes.headers['set-cookie'])
+        .send({ step: 1, answer: '2' });
+      assert.equal(pass2.status, 200);
+      assert.equal(pass2.body.verified, false);
+      assert.equal(pass2.body.passedCount, 2);
+      assert.match(pass2.body.message, /2 of 3 passed/i);
+
+      // Final step requires confirmation checkbox (isAdult: true)
+      const missingConfirm = await request(app2)
+        .post('/api/gate/verify')
+        .set('Cookie', statusRes.headers['set-cookie'])
+        .send({ step: 2, answer: 'Sunday', isAdult: false });
+      assert.equal(missingConfirm.status, 400);
+
       const verifyOk = await request(app2)
         .post('/api/gate/verify')
         .set('Cookie', statusRes.headers['set-cookie'])
-        .send({ answer: env.defaultCampusAnswer, isAdult: true });
+        .send({ step: 2, answer: 'Sunday', isAdult: true });
       assert.equal(verifyOk.status, 200);
       assert.equal(verifyOk.body.verified, true);
+      assert.equal(verifyOk.body.passedCount, 3);
 
       const afterStatus = await request(app2)
         .get('/api/gate/status')

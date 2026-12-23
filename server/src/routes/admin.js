@@ -43,10 +43,23 @@ const banUserSchema = z.object({
   reason: z.string().trim().max(300).optional().default('Community rules violation'),
 });
 
-const campusGateSchema = z.object({
-  campusQuestion: z.string().trim().min(5, 'Question is too short.').max(240),
-  campusAnswer: z.string().trim().min(1).max(120).optional().or(z.literal('')),
+const campusQuestionItemInputSchema = z.object({
+  prompt: z.string().trim().min(3, 'Question is too short.').max(240),
+  options: z
+    .array(z.string().trim().min(1, 'Option cannot be empty.').max(80))
+    .length(4, 'Each question must have exactly 4 options.'),
+  answer: z.string().trim().min(1).max(120).optional().or(z.literal('')),
 });
+
+const campusGateSchema = z.union([
+  z.object({
+    campusQuestions: z.array(campusQuestionItemInputSchema).min(1).max(5),
+  }),
+  z.object({
+    campusQuestion: z.string().trim().min(5, 'Question is too short.').max(240),
+    campusAnswer: z.string().trim().min(1).max(120).optional().or(z.literal('')),
+  }),
+]);
 
 const maintenanceSchema = z.object({
   maintenanceMode: z.boolean(),
@@ -198,7 +211,7 @@ export function createAdminRouter({
         Block.countDocuments({}),
         SiteConfig.findById('global')
           .select(
-            'campusQuestion maintenanceMode maintenanceMessage announcement voiceEnabled blockedWords -_id'
+            'campusQuestion campusQuestions.prompt campusQuestions.options maintenanceMode maintenanceMessage announcement voiceEnabled blockedWords -_id'
           )
           .lean(),
       ]);
@@ -214,6 +227,12 @@ export function createAdminRouter({
         blocksCount,
         config: {
           campusQuestion: siteConfig?.campusQuestion || '',
+          campusQuestions: Array.isArray(siteConfig?.campusQuestions)
+            ? siteConfig.campusQuestions.map((q) => ({
+                prompt: q.prompt,
+                options: Array.isArray(q.options) ? q.options : [],
+              }))
+            : [],
           maintenanceMode: Boolean(siteConfig?.maintenanceMode),
           maintenanceMessage: siteConfig?.maintenanceMessage || '',
           announcement: siteConfig?.announcement || '',
@@ -539,12 +558,65 @@ export function createAdminRouter({
     }
   });
 
-  // Update campus gate question and optional answer (stores only bcrypt hash)
+  // Update campus gate questions & optional answers (stores ONLY bcrypt hashes)
   router.put('/config/campus-gate', async (req, res, next) => {
     try {
       const parsed = campusGateSchema.safeParse(req.body);
       if (!parsed.success) {
         return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid campus gate config.' });
+      }
+
+      if ('campusQuestions' in parsed.data) {
+        const existingCfg = await SiteConfig.findById('global').select('campusQuestions').lean();
+        const existingList = Array.isArray(existingCfg?.campusQuestions)
+          ? existingCfg.campusQuestions
+          : [];
+
+        const nextQuestions = [];
+        let answersChanged = 0;
+
+        for (let i = 0; i < parsed.data.campusQuestions.length; i += 1) {
+          const item = parsed.data.campusQuestions[i];
+          const newAnswer = (item.answer || '').trim();
+          let answerHash = existingList[i]?.answerHash || '';
+
+          if (newAnswer.length > 0) {
+            answerHash = await hashCampusAnswer(newAnswer);
+            answersChanged += 1;
+          } else if (!answerHash) {
+            return res.status(400).json({
+              error: `Please provide a correct answer for question ${i + 1}.`,
+            });
+          }
+
+          nextQuestions.push({
+            prompt: item.prompt,
+            options: item.options,
+            answerHash,
+          });
+        }
+
+        await SiteConfig.updateOne(
+          { _id: 'global' },
+          {
+            $set: {
+              campusQuestions: nextQuestions,
+              campusQuestion: nextQuestions[0].prompt,
+            },
+          }
+        );
+        invalidateSiteConfigCache();
+        await writeAudit(
+          'UPDATE_CAMPUS_GATE',
+          'global',
+          `Updated ${nextQuestions.length} MCQ gate questions${answersChanged ? ` (${answersChanged} answer hash updated)` : ''}`
+        );
+
+        return res.json({
+          ok: true,
+          campusQuestions: nextQuestions.map((q) => ({ prompt: q.prompt, options: q.options })),
+          answerChanged: answersChanged > 0,
+        });
       }
 
       const updates = { campusQuestion: parsed.data.campusQuestion };

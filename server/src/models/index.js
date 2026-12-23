@@ -28,32 +28,67 @@ export async function verifyCampusAnswer(answer, hash) {
   return bcrypt.compare(normalized, hash);
 }
 
+export const DEFAULT_CAMPUS_QUESTIONS = [
+  {
+    prompt: 'Which floor is our varsity cafeteria on?',
+    options: ['Ground Floor', '2nd Floor', '4th Floor', 'Rooftop'],
+    answer: 'Ground Floor',
+  },
+  {
+    prompt: 'How many lifts are in our varsity?',
+    options: ['1', '2', '3', '4'],
+    answer: '2',
+  },
+  {
+    prompt: 'Which day is our varsity off?',
+    options: ['Friday', 'Saturday', 'Sunday', 'Monday'],
+    answer: 'Sunday',
+  },
+];
+
+export async function buildDefaultCampusQuestions() {
+  return Promise.all(
+    DEFAULT_CAMPUS_QUESTIONS.map(async (q) => ({
+      prompt: q.prompt,
+      options: [...q.options],
+      answerHash: await hashCampusAnswer(q.answer),
+    }))
+  );
+}
+
 export async function ensureSiteConfig({ campusQuestion, campusAnswer }) {
   const existing = await SiteConfig.findById('global').lean();
   if (existing) {
+    const patch = {};
     if (!existing.blockedWordsSeeded && !hasAnyBlockedWords(existing.blockedWords)) {
+      patch.blockedWords = DEFAULT_BLOCKED_WORDS;
+      patch.blockedWordsSeeded = true;
+    }
+    if (!Array.isArray(existing.campusQuestions) || existing.campusQuestions.length === 0) {
+      patch.campusQuestions = await buildDefaultCampusQuestions();
+    }
+    if (Object.keys(patch).length > 0) {
       return SiteConfig.findOneAndUpdate(
         { _id: 'global' },
-        {
-          $set: {
-            blockedWords: DEFAULT_BLOCKED_WORDS,
-            blockedWordsSeeded: true,
-          },
-        },
+        { $set: patch },
         { returnDocument: 'after' }
       ).lean();
     }
     return existing;
   }
 
-  const answerHash = await hashCampusAnswer(campusAnswer || 'wub');
+  const [answerHash, defaultQuestions] = await Promise.all([
+    hashCampusAnswer(campusAnswer || 'wub'),
+    buildDefaultCampusQuestions(),
+  ]);
   const created = await SiteConfig.findOneAndUpdate(
     { _id: 'global' },
     {
       $setOnInsert: {
         _id: 'global',
-        campusQuestion: campusQuestion || 'What is the short name of our university?',
+        campusQuestion: campusQuestion || defaultQuestions[0].prompt,
         campusAnswerHash: answerHash,
+        campusQuestions: defaultQuestions,
         maintenanceMode: false,
         announcement: '',
         blockedWords: DEFAULT_BLOCKED_WORDS,
