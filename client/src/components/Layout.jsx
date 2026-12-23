@@ -210,7 +210,7 @@ export function Layout({ children }) {
                 >
                   Feedback
                 </button>
-                <span>
+                <span className="opacity-55 transition-opacity hover:opacity-90">
                   Developed by{' '}
                   <a
                     href="https://github.com/rafimazharul"
