@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Send,
@@ -13,12 +14,15 @@ import {
   Flag,
   ShieldBan,
   UserPlus,
+  UserCheck,
+  Users,
+  Clock,
+  Menu,
   Check,
   X,
   Sparkles,
   Plus,
   Reply,
-  ChevronDown,
   Pencil,
   Radio,
   ArrowLeft,
@@ -32,6 +36,7 @@ import { ReportDialog } from '../components/ReportDialog.jsx';
 import { BlockConfirmDialog } from '../components/BlockConfirmDialog.jsx';
 import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
 import { SettingsDialog } from '../components/SettingsDialog.jsx';
+import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
 import { VoiceWalkieTalkieBar } from '../components/VoiceWalkieTalkieBar.jsx';
 import { renderRichEmojiText } from '../components/GlossyEmoji.jsx';
@@ -78,6 +83,7 @@ export function ChatPage() {
     setCanSafetyAct,
     searchInterests,
     interestFallbackActive,
+    incomingInvites,
     refreshFriends,
     emitWithAck,
     emitTyping,
@@ -104,8 +110,9 @@ export function ChatPage() {
   const [renameBusy, setRenameBusy] = useState(false);
   const [renameError, setRenameError] = useState('');
   // Mobile-only sticky chat controls bar: hidden by default during active chat, revealed smoothly when scrolling up (desktop always shows controls)
-  const [controlsVisible, setControlsVisible] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileHeaderSlot, setMobileHeaderSlot] = useState(null);
   const [friendSettingsOpen, setFriendSettingsOpen] = useState(false);
   const [confirmDeleteHistory, setConfirmDeleteHistory] = useState(false);
 
@@ -114,7 +121,6 @@ export function ChatPage() {
   const nextConfirmTimerRef = useRef(null);
   const isTypingSentRef = useRef(false);
   const lastMarkedSeenRef = useRef(null);
-  const lastScrollTopRef = useRef(0);
   const skipAutoScrollRef = useRef(false);
   const messagesScrollRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -141,21 +147,36 @@ export function ChatPage() {
       nextConfirmTimerRef.current = null;
     }
     setNextConfirming(false);
+    setMobileMenuOpen(false);
     setRenameOpen(false);
     setRenameDraft('');
     setRenameError('');
     lastMarkedSeenRef.current = null;
-    if (phase === 'chatting') {
-      setReplyingTo(null);
-      setOpenPickerMsgId(null);
-      setControlsVisible(false);
-      lastScrollTopRef.current = 0;
-    } else {
-      setReplyingTo(null);
-      setOpenPickerMsgId(null);
-      setControlsVisible(true);
-    }
+    setReplyingTo(null);
+    setOpenPickerMsgId(null);
   }, [phase, chatMeta.chatId]);
+
+  // Attach portal target in Layout header for mobile active-chat actions (Add Friend icon, Voice, Hamburger)
+  useEffect(() => {
+    if (typeof document === 'undefined' || phase !== 'chatting') {
+      setMobileHeaderSlot(null);
+      return;
+    }
+    const el = document.getElementById('hw-mobile-chat-header-slot');
+    setMobileHeaderSlot(el);
+  }, [phase]);
+
+  // Close mobile hamburger menu on outside tap
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+    const handleOutside = (e) => {
+      if (!e.target.closest('[data-mobile-chat-menu="true"]')) {
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handleOutside);
+    return () => document.removeEventListener('pointerdown', handleOutside);
+  }, [mobileMenuOpen]);
 
   // Emit real-time Seen receipt when partner's latest message is visible to this user
   useEffect(() => {
@@ -237,20 +258,6 @@ export function ChatPage() {
     if (currentTop < 80 && hasOlderMessages && !loadingOlderMessages) {
       void triggerLoadOlder();
     }
-
-    if (phase !== 'chatting') return;
-    // Auto-hide / scroll-up reveal is mobile-only; desktop keeps controls visible
-    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
-    const prevTop = lastScrollTopRef.current;
-    const delta = currentTop - prevTop;
-
-    // Reveal sticky controls when user scrolls UP slightly; hide again when scrolling back DOWN
-    if (delta < -8) {
-      setControlsVisible(true);
-    } else if (delta > 12) {
-      setControlsVisible(false);
-    }
-    lastScrollTopRef.current = currentTop;
   }
 
   function stopTypingSignal() {
@@ -536,7 +543,6 @@ export function ChatPage() {
     const pendingReply = replyingTo;
     setDraft('');
     setReplyingTo(null);
-    setControlsVisible(false);
     setInputError('');
     setModerationWarning('');
 
@@ -721,8 +727,277 @@ export function ChatPage() {
     </div>
   );
 
+  function handleMobileAddFriendClick() {
+    if (isFriendChat) {
+      if (chatMeta.friendshipId) setFriendSettingsOpen(true);
+      return;
+    }
+    if (friendStatus === 'friends') {
+      navigate('/friends');
+      return;
+    }
+    if (friendStatus === 'received') {
+      void handleRespondFriendRequest(true);
+      return;
+    }
+    if (friendStatus === 'sent') {
+      setStatusBanner('Friend request sent — waiting for partner to accept...');
+      return;
+    }
+    if (!friendUnlocked) {
+      setStatusBanner(
+        `Send ${MIN_MESSAGES_FOR_FRIEND} messages each to unlock Add Friend (You ${Math.min(
+          myMessageCount,
+          MIN_MESSAGES_FOR_FRIEND
+        )}/${MIN_MESSAGES_FOR_FRIEND} · Partner ${Math.min(
+          partnerMessageCount,
+          MIN_MESSAGES_FOR_FRIEND
+        )}/${MIN_MESSAGES_FOR_FRIEND}).`
+      );
+      return;
+    }
+    void handleSendFriendRequest();
+  }
+
+  const mobileHeaderControls =
+    phase === 'chatting' && mobileHeaderSlot
+      ? createPortal(
+          <>
+            {/* 1. Add Friend icon ONLY (or Friend Settings icon when already in friend chat) */}
+            {!isFriendChat ? (
+              <button
+                type="button"
+                disabled={friendBusy}
+                onClick={handleMobileAddFriendClick}
+                aria-label={
+                  friendStatus === 'friends'
+                    ? 'Open Friends'
+                    : friendStatus === 'received'
+                      ? 'Accept friend request'
+                      : friendStatus === 'sent'
+                        ? 'Friend request pending'
+                        : friendUnlocked
+                          ? 'Add Friend'
+                          : `Add Friend locked (${Math.min(myMessageCount, MIN_MESSAGES_FOR_FRIEND)}/${MIN_MESSAGES_FOR_FRIEND})`
+                }
+                title={
+                  friendStatus === 'friends'
+                    ? 'Friends'
+                    : friendUnlocked
+                      ? 'Add Friend'
+                      : `Unlock after ${MIN_MESSAGES_FOR_FRIEND} msgs each`
+                }
+                className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-opacity hover:opacity-85 disabled:opacity-50"
+                style={
+                  friendStatus === 'friends' || friendUnlocked || friendStatus === 'received'
+                    ? {
+                        borderColor: 'var(--hw-accent)',
+                        backgroundColor: 'var(--hw-surface-muted)',
+                        color: 'var(--hw-accent)',
+                      }
+                    : {
+                        borderColor: 'var(--hw-border)',
+                        color: 'var(--hw-text-muted)',
+                      }
+                }
+              >
+                {friendStatus === 'friends' ? (
+                  <UserCheck size={17} aria-hidden="true" />
+                ) : friendStatus === 'sent' ? (
+                  <Clock size={16} aria-hidden="true" />
+                ) : (
+                  <UserPlus size={17} aria-hidden="true" />
+                )}
+                {(friendUnlocked && friendStatus === 'none') || friendStatus === 'received' ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 h-2 w-2 rounded-full"
+                    style={{ backgroundColor: 'var(--hw-accent)' }}
+                  />
+                ) : null}
+              </button>
+            ) : (
+              chatMeta.friendshipId && (
+                <button
+                  type="button"
+                  onClick={() => setFriendSettingsOpen(true)}
+                  aria-label={`Chat settings for ${partnerName}`}
+                  title="Friend chat settings"
+                  className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border hw-text-muted transition-opacity hover:opacity-85"
+                  style={{ borderColor: 'var(--hw-border)' }}
+                >
+                  <Settings size={16} aria-hidden="true" />
+                </button>
+              )
+            )}
+
+            {/* 2. Voice icon ONLY (in header) */}
+            {session.voiceEnabled !== false && (
+              <button
+                type="button"
+                disabled={!socketConnected || voice.micPrompting}
+                onClick={() => {
+                  if (voice.voiceState === 'off') {
+                    void voice.requestVoice();
+                  } else if (voice.voiceState === 'incoming') {
+                    void voice.respondVoice(true);
+                  } else {
+                    void voice.stopVoice('stopped');
+                  }
+                }}
+                aria-label={
+                  voice.voiceState === 'off'
+                    ? 'Request push-to-talk voice'
+                    : 'Turn off push-to-talk voice'
+                }
+                title={voice.voiceState === 'off' ? 'Push-to-Talk Voice' : 'Turn off voice'}
+                className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border transition-opacity hover:opacity-85 disabled:opacity-45"
+                style={
+                  voice.voiceState !== 'off'
+                    ? {
+                        borderColor: 'var(--hw-accent)',
+                        backgroundColor: 'var(--hw-accent)',
+                        color: 'var(--hw-accent-contrast)',
+                      }
+                    : {
+                        borderColor: 'var(--hw-accent)',
+                        color: 'var(--hw-accent)',
+                      }
+                }
+              >
+                {voice.micPrompting ? (
+                  <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Radio size={17} aria-hidden="true" />
+                )}
+              </button>
+            )}
+
+            {/* 3. Hamburger menu (Report, Block, End, Friends, Theme) */}
+            <div className="relative" data-mobile-chat-menu="true">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                aria-expanded={mobileMenuOpen}
+                aria-label="Open chat menu"
+                className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border hw-surface-muted transition-opacity hover:opacity-85"
+                style={{ borderColor: 'var(--hw-glass-border)', color: 'var(--hw-text)' }}
+              >
+                {mobileMenuOpen ? (
+                  <X size={17} aria-hidden="true" />
+                ) : (
+                  <Menu size={17} aria-hidden="true" />
+                )}
+                {incomingInvites.length > 0 && !mobileMenuOpen && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 h-2 w-2 rounded-full"
+                    style={{ backgroundColor: 'var(--hw-accent)' }}
+                  />
+                )}
+              </button>
+
+              {mobileMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Chat options"
+                  className="hw-glass-popup hw-pop-in absolute right-0 top-11 z-40 w-56 space-y-1 rounded-2xl p-2"
+                >
+                  <div
+                    className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs"
+                    style={{ borderColor: 'var(--hw-border)' }}
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{
+                          backgroundColor: socketConnected ? 'var(--hw-accent)' : 'var(--hw-warm)',
+                        }}
+                      />
+                      {statusText}
+                    </span>
+                    <span className="truncate hw-text-muted">
+                      {isFriendChat ? partnerName : 'Random'}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setReportOpen(true);
+                    }}
+                    className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-opacity hover:opacity-80"
+                    style={{ color: 'var(--hw-warm)' }}
+                  >
+                    <Flag size={16} aria-hidden="true" />
+                    <span>Report</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={blocking}
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void handleOneTapBlock();
+                    }}
+                    className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-opacity hover:opacity-80 disabled:opacity-50"
+                    style={{ color: 'var(--hw-danger)' }}
+                  >
+                    <ShieldBan size={16} aria-hidden="true" />
+                    <span>{blocking ? 'Blocking...' : 'Block'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      void handleEndChat();
+                    }}
+                    className="flex min-h-10 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-medium transition-opacity hover:opacity-80"
+                    style={{ color: 'var(--hw-text)' }}
+                  >
+                    <Square size={15} aria-hidden="true" />
+                    <span>End Chat</span>
+                  </button>
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--hw-border)' }} />
+
+                  <Link
+                    to="/friends"
+                    role="menuitem"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex min-h-10 w-full items-center justify-between rounded-xl px-3 py-2 text-sm font-medium no-underline transition-opacity hover:opacity-80"
+                    style={{ color: 'var(--hw-text)' }}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Users size={16} aria-hidden="true" />
+                      <span>Friends</span>
+                    </span>
+                    {incomingInvites.length > 0 && (
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: 'var(--hw-accent)' }}
+                      />
+                    )}
+                  </Link>
+
+                  <ThemeToggle variant="menu" />
+                </div>
+              )}
+            </div>
+          </>,
+          mobileHeaderSlot
+        )
+      : null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-hidden">
+      {mobileHeaderControls}
+
       {/* Outside active chat, show the standard top status/actions bar */}
       {phase !== 'chatting' && renderControlsBar(false)}
 
@@ -732,11 +1007,19 @@ export function ChatPage() {
       {/* Optional Push-to-Talk Walkie-Talkie Voice Bar */}
       {phase === 'chatting' && <VoiceWalkieTalkieBar voice={voice} partnerName={partnerName} />}
 
-      {/* Add Friend bar: compact when unlocked/requested, subtle when locked */}
+      {/* Add Friend bar: on desktop always shown; on mobile shown ONLY when actionable (incoming request or rename/friends) since Add Friend icon is in mobile header */}
       {phase === 'chatting' &&
         !isFriendChat &&
         (friendUnlocked || friendStatus !== 'none' || !composerFocused) && (
-          <div className="hw-glass flex shrink-0 flex-col gap-2 rounded-2xl px-3.5 py-1.5 text-xs">
+          <div
+            className={`hw-glass shrink-0 flex-col gap-2 rounded-2xl px-3.5 py-1.5 text-xs ${
+              friendStatus === 'received' ||
+              renameOpen ||
+              (chatMeta.friendshipId && chatMeta.canRename && (friendStatus === 'sent' || friendStatus === 'friends'))
+                ? 'flex'
+                : 'hidden md:flex'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               {friendStatus === 'friends' ? (
                 <div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -1204,64 +1487,6 @@ export function ChatPage() {
 
       {(phase === 'chatting' || phase === 'ended') && (
         <div className="relative flex min-h-0 flex-1 flex-col gap-1.5">
-          {/* Mobile-only auto-hiding sticky glass controls bar during active chat:
-              Hidden by default on phones; slides in smoothly when scrolling up (or tapping mini pill) */}
-          {phase === 'chatting' && (
-            <div className="md:hidden">
-              <div
-                aria-hidden={!controlsVisible}
-                className="pointer-events-none absolute inset-x-0 top-0 z-20 transition-all duration-200 ease-out"
-                style={{
-                  transform: controlsVisible ? 'translateY(0)' : 'translateY(-115%)',
-                  opacity: controlsVisible ? 1 : 0,
-                }}
-              >
-                <div className={controlsVisible ? 'pointer-events-auto' : 'pointer-events-none'}>
-                  {renderControlsBar(true)}
-                </div>
-              </div>
-
-              {!controlsVisible && (
-                <div className="pointer-events-none absolute inset-x-0 top-1 z-10 flex justify-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setControlsVisible(true)}
-                    aria-label="Show chat controls (End, Report, Block)"
-                    className="hw-glass pointer-events-auto inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold hw-text-muted transition-opacity hover:opacity-100"
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{
-                        backgroundColor: socketConnected ? 'var(--hw-accent)' : 'var(--hw-warm)',
-                      }}
-                    />
-                    <span>{statusText}</span>
-                    <span>·</span>
-                    <span>Controls</span>
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </button>
-                  {session.voiceEnabled !== false && voice.voiceState === 'off' && (
-                    <button
-                      type="button"
-                      onClick={() => void voice.requestVoice()}
-                      disabled={!socketConnected || voice.micPrompting}
-                      aria-label="Request push-to-talk voice"
-                      className="hw-glass pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-100 disabled:opacity-45"
-                      style={{ color: 'var(--hw-accent)' }}
-                    >
-                      {voice.micPrompting ? (
-                        <Loader2 size={11} className="animate-spin" aria-hidden="true" />
-                      ) : (
-                        <Radio size={11} aria-hidden="true" />
-                      )}
-                      <span>{voice.micPrompting ? 'Allow mic...' : 'Voice'}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Scrollable message feed */}
           <div
             ref={messagesScrollRef}
@@ -1269,7 +1494,7 @@ export function ChatPage() {
             role="log"
             aria-live="polite"
             aria-label="Chat messages"
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-8 pb-2 sm:px-2 md:pt-2"
+            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-2 pb-2 sm:px-2"
           >
             {hasOlderMessages && (
               <div className="flex justify-center">
@@ -1445,7 +1670,6 @@ export function ChatPage() {
                     value={draft}
                     onFocus={() => {
                       setComposerFocused(true);
-                      setControlsVisible(false);
                     }}
                     onBlur={() => setComposerFocused(false)}
                     onChange={(e) => handleDraftChange(e.target.value)}

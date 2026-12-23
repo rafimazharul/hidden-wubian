@@ -24,7 +24,7 @@ function applyMetaScheme(stored) {
   }
 }
 
-export function ThemeToggle() {
+export function ThemeToggle({ variant = 'pill' }) {
   const [stored, setStored] = useState(() => readStoredScheme());
   const [system, setSystem] = useState(() => getSystemScheme());
 
@@ -67,6 +67,29 @@ export function ThemeToggle() {
 
     setStored(nextStored);
     applyMetaScheme(nextStored);
+  }
+
+  if (variant === 'menu') {
+    return (
+      <button
+        type="button"
+        onClick={handleToggle}
+        className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium transition-opacity hover:opacity-80"
+        style={{ color: 'var(--hw-text)' }}
+      >
+        <span className="inline-flex items-center gap-2.5">
+          {effective === 'dark' ? (
+            <Sun size={16} aria-hidden="true" />
+          ) : (
+            <Moon size={16} aria-hidden="true" />
+          )}
+          <span>Theme</span>
+        </span>
+        <span className="hw-surface-muted rounded-full px-2.5 py-0.5 text-xs font-semibold hw-text-muted">
+          {effective === 'dark' ? 'Light' : 'Dark'}
+        </span>
+      </button>
+    );
   }
 
   return (

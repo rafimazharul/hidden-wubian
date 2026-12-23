@@ -9,11 +9,13 @@ import { usePageMeta } from '../hooks/usePageMeta.js';
 
 export function Layout({ children }) {
   usePageMeta();
-  const { incomingInvites, emitWithAck, savePromptFriend, respondSaveFriendChat } = useSocket();
+  const { phase, incomingInvites, emitWithAck, savePromptFriend, respondSaveFriendChat } =
+    useSocket();
   const navigate = useNavigate();
   const location = useLocation();
   const isChatRoute = location.pathname === '/chat';
   const isArchiveRoute = location.pathname.startsWith('/archive');
+  const isMobileActiveChat = isChatRoute && phase === 'chatting';
   const [iosViewport, setIosViewport] = useState(null);
 
   // Android Chrome handles keyboard cleanly via interactive-widget=resizes-content + inset-0.
@@ -88,7 +90,18 @@ export function Layout({ children }) {
             <BrandLogo size={32} />
           </Link>
 
-          <nav aria-label="Main navigation" className="flex items-center gap-0.5 sm:gap-1.5">
+          {/* On mobile during active chat, ChatPage portals ONLY Add Friend icon, Voice & Hamburger here */}
+          {isMobileActiveChat && (
+            <div
+              id="hw-mobile-chat-header-slot"
+              className="flex items-center gap-1.5 md:hidden"
+            />
+          )}
+
+          <nav
+            aria-label="Main navigation"
+            className={`${isMobileActiveChat ? 'hidden md:flex' : 'flex'} items-center gap-0.5 sm:gap-1.5`}
+          >
             {!isArchiveRoute && (
               <>
                 <NavLink to="/chat" className={navClass}>
@@ -180,6 +193,15 @@ export function Layout({ children }) {
                 <Link to="/privacy" className="underline-offset-4 hover:underline" style={{ color: 'inherit' }}>
                   Privacy Policy
                 </Link>
+                <a
+                  href="https://github.com/rafimazharul"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline-offset-4 hover:underline"
+                  style={{ color: 'inherit' }}
+                >
+                  GitHub (@rafimazharul)
+                </a>
                 <Link
                   to="/archive"
                   rel="nofollow"
