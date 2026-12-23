@@ -46,6 +46,7 @@ export const env = {
   allowedOrigins,
   meteredDomain: stripQuotes(process.env.METERED_DOMAIN),
   meteredApiKey: stripQuotes(process.env.METERED_API_KEY),
+  turnstileSecretKey: stripQuotes(process.env.TURNSTILE_SECRET_KEY),
 };
 
 export function validateProductionEnv() {

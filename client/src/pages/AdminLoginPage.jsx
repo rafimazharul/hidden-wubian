@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Lock, Eye, EyeOff, AlertCircle, Loader2 } from 'lucide-react';
+import { TurnstileWidget, TURNSTILE_SITE_KEY } from '../components/TurnstileWidget.jsx';
 
 export function AdminLoginPage() {
   const navigate = useNavigate();
@@ -11,6 +12,8 @@ export function AdminLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -40,6 +43,10 @@ export function AdminLoginPage() {
       setError('Enter both admin email and password.');
       return;
     }
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError('Please complete the human verification check.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -47,10 +54,15 @@ export function AdminLoginPage() {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          turnstileToken: turnstileToken || undefined,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
+        turnstileRef.current?.reset();
         setError(data?.error || 'Login failed.');
         return;
       }
@@ -151,6 +163,12 @@ export function AdminLoginPage() {
               placeholder="Enter password"
             />
           </div>
+
+          <TurnstileWidget
+            ref={turnstileRef}
+            action="archive-login"
+            onToken={setTurnstileToken}
+          />
 
           {error && (
             <div

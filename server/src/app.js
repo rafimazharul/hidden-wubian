@@ -33,6 +33,7 @@ export function createApp({
   feedbackRateLimitMax,
   adminLoginRateLimitMax,
   maxNewIdentitiesPerIp,
+  turnstileSecretKey = env.turnstileSecretKey,
   maxRssBytes = DEFAULT_MAX_RSS_BYTES,
 } = {}) {
   const app = express();
@@ -51,10 +52,11 @@ export function createApp({
         directives: {
           defaultSrc: ["'self'"],
           // Allow the tiny FOUC-prevention inline color-scheme script in index.html
-          scriptSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrc: ["'self'", "'unsafe-inline'", 'https://challenges.cloudflare.com'],
+          frameSrc: ["'self'", 'https://challenges.cloudflare.com'],
           styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
           imgSrc: ["'self'", 'data:'],
-          connectSrc: ["'self'", 'ws:', 'wss:'],
+          connectSrc: ["'self'", 'ws:', 'wss:', 'https://challenges.cloudflare.com'],
           fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
@@ -192,7 +194,7 @@ export function createApp({
   });
 
   // Campus gate & anonymous identity routes
-  app.use('/api/gate', createGateRouter({ gateRateLimitMax }));
+  app.use('/api/gate', createGateRouter({ gateRateLimitMax, turnstileSecretKey }));
 
   // Report & block safety routes
   app.use('/api/safety', createSafetyRouter({ getChatManager, reportRateLimitMax }));
@@ -212,6 +214,7 @@ export function createApp({
       kickBannedUser,
       authManager: adminAuthManager,
       loginRateLimitMax: adminLoginRateLimitMax,
+      turnstileSecretKey,
     })
   );
 

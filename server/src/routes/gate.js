@@ -7,14 +7,20 @@ import { getCachedSiteConfig, setCachedUserStatus } from '../services/cacheServi
 import { recordPageVisit } from '../services/statsService.js';
 import { getClientIp } from '../utils/clientIp.js';
 import { createSocketToken, SOCKET_TOKEN_TTL_SECONDS } from '../utils/socketToken.js';
+import { verifyTurnstileToken } from '../services/turnstileService.js';
+import { env } from '../config/env.js';
 
 const verifySchema = z.object({
   step: z.number().int().min(0).max(9).optional(),
   answer: z.string().trim().min(1, 'Please select or enter an answer.').max(120, 'Answer is too long.'),
   isAdult: z.boolean().optional(),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
-export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
+export function createGateRouter({
+  gateRateLimitMax = 8,
+  turnstileSecretKey = env.turnstileSecretKey,
+} = {}) {
   const router = express.Router();
 
   const verifyLimiter = rateLimit({
@@ -147,6 +153,17 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
           });
         }
 
+        // Cloudflare Turnstile bot check on the final step (the step that grants chat access)
+        if (isFinalStep) {
+          const human = await verifyTurnstileToken(parsed.data.turnstileToken, {
+            secret: turnstileSecretKey,
+            remoteIp: getClientIp(req),
+          });
+          if (!human.ok) {
+            return res.status(403).json({ error: human.error, turnstileFailed: true });
+          }
+        }
+
         const currentQuestion = questions[parsed.data.step];
         const isCorrect = await verifyCampusAnswer(parsed.data.answer, currentQuestion?.answerHash);
         if (!isCorrect) {
@@ -212,6 +229,14 @@ export function createGateRouter({ gateRateLimitMax = 8 } = {}) {
         return res.status(400).json({
           error: 'You must confirm that you agree to the Community Rules.',
         });
+      }
+
+      const legacyHuman = await verifyTurnstileToken(parsed.data.turnstileToken, {
+        secret: turnstileSecretKey,
+        remoteIp: getClientIp(req),
+      });
+      if (!legacyHuman.ok) {
+        return res.status(403).json({ error: legacyHuman.error, turnstileFailed: true });
       }
 
       const isCorrect = await verifyCampusAnswer(parsed.data.answer, config.campusAnswerHash);

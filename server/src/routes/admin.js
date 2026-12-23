@@ -24,6 +24,8 @@ import {
   invalidateUserStatusCache,
 } from '../services/cacheService.js';
 import { refreshModerationWords } from '../moderation/service.js';
+import { verifyTurnstileToken } from '../services/turnstileService.js';
+import { env } from '../config/env.js';
 import {
   AdminAuthManager,
   clearAdminCookie,
@@ -34,6 +36,7 @@ import {
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(160),
   password: z.string().min(1, 'Password is required.').max(200),
+  turnstileToken: z.string().max(2048).optional(),
 });
 
 const resolveReportSchema = z.object({
@@ -104,6 +107,7 @@ export function createAdminRouter({
   kickBannedUser,
   authManager: customAuthManager,
   loginRateLimitMax = 15,
+  turnstileSecretKey = env.turnstileSecretKey,
 } = {}) {
   const router = express.Router();
   const authManager = customAuthManager || new AdminAuthManager();
@@ -149,6 +153,16 @@ export function createAdminRouter({
       }
 
       const ipKey = getClientIp(req);
+
+      // Cloudflare Turnstile bot check BEFORE any bcrypt work or lockout counting
+      const human = await verifyTurnstileToken(parsed.data.turnstileToken, {
+        secret: turnstileSecretKey,
+        remoteIp: ipKey,
+      });
+      if (!human.ok) {
+        return res.status(403).json({ error: human.error, turnstileFailed: true });
+      }
+
       const result = await authManager.verifyCredentials(
         parsed.data.email,
         parsed.data.password,

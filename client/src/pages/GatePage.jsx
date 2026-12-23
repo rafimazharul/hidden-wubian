@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ShieldCheck, AlertCircle, Lock, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
 import { useSession } from '../context/SessionContext.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
+import { TurnstileWidget, TURNSTILE_SITE_KEY } from '../components/TurnstileWidget.jsx';
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'];
 
@@ -20,8 +21,10 @@ export function GatePage() {
   const [passBanner, setPassBanner] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState('');
 
   const adultRef = useRef(null);
+  const turnstileRef = useRef(null);
 
   useEffect(() => {
     if (!session.loading && session.gateVerified && !session.banned && !session.maintenanceMode) {
@@ -63,12 +66,22 @@ export function GatePage() {
       return;
     }
 
+    if (isFinalStep && TURNSTILE_SITE_KEY && !turnstileToken) {
+      setError('Please complete the human verification check below.');
+      return;
+    }
+
     setSubmitting(true);
     try {
       const payload =
         totalQuestions > 0
-          ? { step: currentStep, answer: chosen, isAdult: isFinalStep ? true : undefined }
-          : { answer: chosen, isAdult: true };
+          ? {
+              step: currentStep,
+              answer: chosen,
+              isAdult: isFinalStep ? true : undefined,
+              turnstileToken: isFinalStep ? turnstileToken || undefined : undefined,
+            }
+          : { answer: chosen, isAdult: true, turnstileToken: turnstileToken || undefined };
 
       const res = await fetch('/api/gate/verify', {
         method: 'POST',
@@ -82,6 +95,8 @@ export function GatePage() {
         if (typeof data?.passedCount === 'number') {
           setPassedCount(data.passedCount);
         }
+        // Turnstile tokens are single-use: always get a fresh one after a failed final attempt
+        if (isFinalStep) turnstileRef.current?.reset();
         setError(data?.error || 'Incorrect answer. Please try again.');
         return;
       }
@@ -324,6 +339,17 @@ export function GatePage() {
                 </label>
               </div>
             </div>
+          )}
+
+          {isFinalStep && (
+            <TurnstileWidget
+              ref={turnstileRef}
+              action="campus-gate"
+              onToken={(token) => {
+                setTurnstileToken(token);
+                if (token && error) setError('');
+              }}
+            />
           )}
 
           {error && (
