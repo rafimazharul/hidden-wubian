@@ -40,6 +40,7 @@ import { OnlyTwoUsersDialog } from '../components/OnlyTwoUsersDialog.jsx';
 import { SettingsDialog } from '../components/SettingsDialog.jsx';
 import { ThemeToggle } from '../components/ThemeToggle.jsx';
 import { ChatMessageRow } from '../components/ChatMessageRow.jsx';
+import { SearchingStage } from '../components/SearchingStage.jsx';
 import { VoiceWalkieTalkieBar } from '../components/VoiceWalkieTalkieBar.jsx';
 import { renderRichEmojiText } from '../components/GlossyEmoji.jsx';
 import { ServerWakeBanner } from '../components/ServerWakeBanner.jsx';
@@ -1664,32 +1665,13 @@ export function ChatPage() {
       )}
 
       {phase === 'searching' && (
-        <section className="hw-glass flex flex-1 flex-col items-center justify-center rounded-[28px] p-6 text-center sm:p-10">
-          <Loader2
-            size={34}
-            className="animate-spin"
-            style={{ color: 'var(--hw-accent)' }}
-            aria-hidden="true"
-          />
-          <h2 className="mt-4 text-xl font-bold">
-            {searchInterests.length > 0 && !interestFallbackActive
-              ? 'Matching shared interests...'
-              : 'Looking for a fellow WUBian...'}
-          </h2>
-          <p className="mt-1.5 max-w-md text-sm hw-text-muted">
-            {searchInterests.length > 0 && !interestFallbackActive
-              ? `Searching for: ${searchInterests.join(', ')}. Falls back to random chat after 15 seconds.`
-              : statusBanner || 'Hang tight — matching you as soon as another student joins.'}
-          </p>
-          <button
-            type="button"
-            onClick={handleCancelSearch}
-            className="mt-6 min-h-11 cursor-pointer rounded-full border px-6 py-2.5 text-sm font-semibold transition-opacity hover:opacity-80"
-            style={{ borderColor: 'var(--hw-border)', color: 'var(--hw-text)' }}
-          >
-            Cancel Search
-          </button>
-        </section>
+        <SearchingStage
+          searchInterests={searchInterests}
+          interestFallbackActive={interestFallbackActive}
+          onlineCount={onlineCount}
+          statusBanner={statusBanner}
+          onCancel={handleCancelSearch}
+        />
       )}
 
       {(phase === 'chatting' || phase === 'ended') && (
