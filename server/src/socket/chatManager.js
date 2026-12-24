@@ -8,6 +8,8 @@ export const MAX_VOICE_TURN_MS = 60 * 1000;
 export const MAX_RECENT_MESSAGES = 20;
 export const MAX_SESSION_MESSAGE_LOOKUP = 150;
 export const MIN_MESSAGES_FOR_FRIEND = 5;
+export const MAX_VOICE_REQUESTS_PER_CHAT = 3;
+export const MAX_FRIEND_REQUESTS_PER_CHAT = 3;
 export const ALLOWED_REACTIONS = ['💚', '😂', '😮', '😢', '😡', '👍'];
 
 const ALLOWED_REACTION_SET = new Set(ALLOWED_REACTIONS);
@@ -493,6 +495,14 @@ export class ChatManager {
       friendUnlocked: false,
       friendRequestBy: null,
       friendAccepted: type === 'friend',
+      friendRequestCounts: {
+        [userA]: 0,
+        [userB]: 0,
+      },
+      voiceRequestCounts: {
+        [userA]: 0,
+        [userB]: 0,
+      },
       lastSeenMessageId: {
         [userA]: null,
         [userB]: null,
@@ -911,6 +921,17 @@ export class ChatManager {
       return { ok: false, error: 'Your partner already requested voice. Accept or decline it.' };
     }
 
+    const usedRequests = session.voiceRequestCounts?.[anonId] || 0;
+    if (usedRequests >= MAX_VOICE_REQUESTS_PER_CHAT) {
+      return {
+        ok: false,
+        limitReached: true,
+        error: `You can send at most ${MAX_VOICE_REQUESTS_PER_CHAT} voice requests in a chat.`,
+      };
+    }
+
+    if (!session.voiceRequestCounts) session.voiceRequestCounts = {};
+    session.voiceRequestCounts[anonId] = usedRequests + 1;
     session.voice.status = 'requested';
     session.voice.requestedBy = anonId;
 

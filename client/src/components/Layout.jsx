@@ -125,25 +125,25 @@ export function Layout({ children }) {
                 </span>
               ) : (
                 <span className="flex flex-col leading-tight">
-                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap leading-tight">
-                    <span className="text-[14px] font-bold tracking-tight">Hidden WUBian</span>
-                    {socketConnected && (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[9px] font-semibold hw-surface-muted"
-                        style={{ color: 'var(--hw-accent)' }}
-                      >
-                        <span
-                          className="h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: 'var(--hw-accent)' }}
-                          aria-hidden="true"
-                        />
-                        <span>{onlineCount} active</span>
-                      </span>
-                    )}
+                  <span className="text-[14.5px] font-bold tracking-tight whitespace-nowrap leading-tight">
+                    Hidden WUBian
                   </span>
                   <span className="text-[9px] font-medium hw-text-muted whitespace-nowrap leading-tight">
                     Anonymous Campus Chat
                   </span>
+                  {socketConnected && (
+                    <span
+                      className="mt-0.5 inline-flex items-center gap-1 text-[9px] font-semibold whitespace-nowrap leading-none"
+                      style={{ color: 'var(--hw-accent)' }}
+                    >
+                      <span
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: 'var(--hw-accent)' }}
+                        aria-hidden="true"
+                      />
+                      <span>{onlineCount} active</span>
+                    </span>
+                  )}
                 </span>
               )}
             </span>

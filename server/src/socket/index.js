@@ -23,7 +23,11 @@ import {
   getActiveRestriction,
   recordModerationViolation,
 } from '../moderation/service.js';
-import { ChatManager, MIN_MESSAGES_FOR_FRIEND } from './chatManager.js';
+import {
+  ChatManager,
+  MAX_FRIEND_REQUESTS_PER_CHAT,
+  MIN_MESSAGES_FOR_FRIEND,
+} from './chatManager.js';
 import { FriendInviteManager } from './friendManager.js';
 import { DEFAULT_SOCKET_EVENT_LIMITS, SocketEventRateLimiter } from './rateLimiter.js';
 
@@ -529,6 +533,23 @@ export function createSocketServer(
           });
           return;
         }
+
+        if (session.friendRequestBy === anonId) {
+          ack?.({ ok: false, error: 'Friend request already sent. Waiting for partner.' });
+          return;
+        }
+
+        const usedFriendRequests = session.friendRequestCounts?.[anonId] || 0;
+        if (usedFriendRequests >= MAX_FRIEND_REQUESTS_PER_CHAT) {
+          ack?.({
+            ok: false,
+            limitReached: true,
+            error: `You can send at most ${MAX_FRIEND_REQUESTS_PER_CHAT} friend requests in a chat.`,
+          });
+          return;
+        }
+        if (!session.friendRequestCounts) session.friendRequestCounts = {};
+        session.friendRequestCounts[anonId] = usedFriendRequests + 1;
 
         const savedDoc = await Friendship.findOneAndUpdate(
           { pairKey: pair.pairKey },

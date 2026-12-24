@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { getFriendLabelForUser, makeFriendLabel } from '../utils/friendLabel.js';
 
 export const FRIEND_INVITE_TIMEOUT_MS = 30 * 1000;
+export const MAX_FRIEND_INVITES_WITHOUT_ACCEPT = 3;
+const MAX_INVITE_COUNT_ENTRIES = 2000;
 
 export class FriendInviteManager {
   constructor({
@@ -15,6 +17,8 @@ export class FriendInviteManager {
 
     // inviteId -> { id, friendshipId, fromId, toId, labelForFrom, labelForTo, createdAt, expiresAt, timer }
     this.pendingInvites = new Map();
+    // `${fromId}:${toId}` -> number of unaccepted invites sent
+    this.unacceptedInviteCounts = new Map();
   }
 
   getPendingForUser(anonId) {
@@ -72,6 +76,21 @@ export class FriendInviteManager {
         return { ok: false, error: 'There is already a pending chat invite between you two.' };
       }
     }
+
+    const pairCountKey = `${fromId}:${toId}`;
+    const sentCount = this.unacceptedInviteCounts.get(pairCountKey) || 0;
+    if (sentCount >= MAX_FRIEND_INVITES_WITHOUT_ACCEPT) {
+      return {
+        ok: false,
+        limitReached: true,
+        error: `You can send at most ${MAX_FRIEND_INVITES_WITHOUT_ACCEPT} chat invites without acceptance.`,
+      };
+    }
+    if (this.unacceptedInviteCounts.size >= MAX_INVITE_COUNT_ENTRIES) {
+      const oldest = this.unacceptedInviteCounts.keys().next().value;
+      if (oldest !== undefined) this.unacceptedInviteCounts.delete(oldest);
+    }
+    this.unacceptedInviteCounts.set(pairCountKey, sentCount + 1);
 
     // Stop searching in random queue if user was waiting
     this.chatManager.leaveQueue(fromId);
@@ -190,6 +209,10 @@ export class FriendInviteManager {
 
     this.chatManager.emitToUser(invite.fromId, 'friend:invite_cleared', { inviteId });
     this.chatManager.emitToUser(invite.toId, 'friend:invite_cleared', { inviteId });
+
+    // Accepted! Reset unaccepted invite counters for this pair
+    this.unacceptedInviteCounts.delete(`${invite.fromId}:${invite.toId}`);
+    this.unacceptedInviteCounts.delete(`${invite.toId}:${invite.fromId}`);
 
     const freshLabelForFrom = check.friendship
       ? getFriendLabelForUser(check.friendship, invite.fromId)

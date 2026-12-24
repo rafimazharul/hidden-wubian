@@ -16,6 +16,7 @@ import {
 import { createApp } from '../src/app.js';
 import { AdminAuthManager } from '../src/middleware/adminAuth.js';
 import { ChatManager } from '../src/socket/chatManager.js';
+import { FriendInviteManager } from '../src/socket/friendManager.js';
 import { FREE_STUN_SERVERS, getIceServers } from '../src/services/iceService.js';
 import { ANON_COOKIE_NAME, generateAnonId } from '../src/utils/cookies.js';
 import { clearAllCaches } from '../src/services/cacheService.js';
@@ -47,6 +48,45 @@ test('getIceServers returns free Cloudflare and Google STUN servers by default',
   assert.ok(Array.isArray(servers) && servers.length >= FREE_STUN_SERVERS.length);
   assert.ok(servers.some((s) => String(s.urls).includes('stun.cloudflare.com')));
   assert.ok(servers.some((s) => String(s.urls).includes('stun.l.google.com')));
+});
+
+test('Voice requests and friend chat invites allow at most 3 unaccepted attempts per user', async () => {
+  const cm = new ChatManager();
+  const sA = createMockSocket('sA');
+  const sB = createMockSocket('sB');
+  cm.registerSocket('uA', sA);
+  cm.registerSocket('uB', sB);
+  await cm.joinRandomQueue('uA');
+  await cm.joinRandomQueue('uB');
+
+  // 3 declined voice requests succeed; 4th is blocked
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(cm.requestVoice('uA').ok, true);
+    assert.equal(cm.respondVoiceRequest('uB', false).ok, true);
+  }
+  const fourthVoice = cm.requestVoice('uA');
+  assert.equal(fourthVoice.ok, false);
+  assert.equal(fourthVoice.limitReached, true);
+
+  // Partner (uB) still has their own 3-request allowance
+  assert.equal(cm.requestVoice('uB').ok, true);
+  cm.endChat('uA', 'ended');
+
+  // Friend chat invites: 3 declined invites allowed; 4th is blocked
+  const fim = new FriendInviteManager({
+    chatManager: cm,
+    verifyFriendshipAndUnblocked: async () => ({ ok: true, friendId: 'uB' }),
+  });
+  for (let i = 0; i < 3; i += 1) {
+    const inv = await fim.sendInvite('uA', '65a1b2c3d4e5f60718293041');
+    assert.equal(inv.ok, true);
+    assert.equal((await fim.respondToInvite('uB', inv.inviteId, false)).ok, true);
+  }
+  const fourthInvite = await fim.sendInvite('uA', '65a1b2c3d4e5f60718293041');
+  assert.equal(fourthInvite.ok, false);
+  assert.equal(fourthInvite.limitReached, true);
+  fim.clearAllTimers();
+  cm.clearAllTimers();
 });
 
 test('Voice consent requires fresh agreement per chat, supports decline, and works in random and friend chats', async () => {
