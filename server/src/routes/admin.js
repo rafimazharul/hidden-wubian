@@ -217,6 +217,7 @@ export function createAdminRouter({
         openReports,
         totalReports,
         bannedUsersCount,
+        restrictedUsersCount,
         blocksCount,
         newFeedbackCount,
         totalFeedbackCount,
@@ -237,6 +238,7 @@ export function createAdminRouter({
         Report.countDocuments({ status: 'open' }),
         Report.countDocuments({}),
         AnonUser.countDocuments({ banned: true }),
+        AnonUser.countDocuments({ banned: { $ne: true }, restrictedUntil: { $gt: new Date() } }),
         Block.countDocuments({}),
         Feedback.countDocuments({ status: 'new' }),
         Feedback.countDocuments({}),
@@ -257,6 +259,7 @@ export function createAdminRouter({
         openReports,
         totalReports,
         bannedUsersCount,
+        restrictedUsersCount,
         blocksCount,
         newFeedbackCount,
         totalFeedbackCount,
@@ -482,6 +485,63 @@ export function createAdminRouter({
         .select('anonId banReason bannedAt moderationStrikes lastSeenAt -_id')
         .lean();
       return res.json({ users });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // List currently temporarily restricted anonymous users
+  router.get('/users/restricted', async (_req, res, next) => {
+    try {
+      const now = new Date();
+      const users = await AnonUser.find({
+        banned: { $ne: true },
+        restrictedUntil: { $gt: now },
+      })
+        .sort({ restrictedUntil: -1 })
+        .limit(100)
+        .select('anonId moderationStrikes restrictedUntil lastSeenAt -_id')
+        .lean();
+      return res.json({ users });
+    } catch (err) {
+      return next(err);
+    }
+  });
+
+  // Lift a temporary moderation restriction early
+  router.post('/users/:anonId/unrestrict', async (req, res, next) => {
+    try {
+      const anonId = String(req.params.anonId || '').trim();
+      const updated = await AnonUser.findOneAndUpdate(
+        { anonId },
+        {
+          $set: {
+            restrictedUntil: null,
+            moderationStrikes: 0,
+          },
+        },
+        { returnDocument: 'after' }
+      ).lean();
+
+      if (!updated) {
+        return res.status(404).json({ error: 'Anonymous user not found.' });
+      }
+
+      invalidateUserStatusCache(anonId);
+
+      const chatManager = typeof getChatManager === 'function' ? getChatManager() : null;
+      if (chatManager) {
+        const session = chatManager.getActiveSession(anonId);
+        if (session) {
+          const partnerId = chatManager.getPartnerId(session, anonId);
+          chatManager.emitToUser(partnerId, 'chat:partner_unrestricted', {
+            chatId: session.id,
+          });
+        }
+      }
+
+      await writeAudit('UNRESTRICT_USER', anonId, 'Lifted temporary restriction and reset strikes');
+      return res.json({ ok: true, restricted: false, anonId });
     } catch (err) {
       return next(err);
     }

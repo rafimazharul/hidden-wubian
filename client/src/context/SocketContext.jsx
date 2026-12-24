@@ -435,6 +435,10 @@ export function SocketProvider({ children }) {
       });
     });
 
+    socket.on('chat:partner_unrestricted', () => {
+      setPartnerRestricted(null);
+    });
+
     socket.on('chat:ended', ({ message, reason }) => {
       setPhase('ended');
       setPartnerTyping(false);

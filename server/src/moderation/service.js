@@ -76,8 +76,11 @@ export async function recordModerationViolation(anonId) {
 
   if (restrictMinutes > 0) {
     restrictedUntil = new Date(Date.now() + restrictMinutes * 60 * 1000);
-    await AnonUser.updateOne({ anonId }, { $set: { restrictedUntil } });
+    // Update in-memory cache immediately so enforcement & partner notification have zero extra DB wait
     setCachedUserStatus(anonId, { restrictedUntil });
+    void AnonUser.updateOne({ anonId }, { $set: { restrictedUntil } }).catch((err) => {
+      console.error(`[MODERATION] Failed to persist restrictedUntil: ${err?.message}`);
+    });
   }
 
   const warning =

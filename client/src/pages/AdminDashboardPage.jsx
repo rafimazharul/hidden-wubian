@@ -54,6 +54,7 @@ export function AdminDashboardPage() {
   const [reportFilter, setReportFilter] = useState('open');
   const [evidenceModal, setEvidenceModal] = useState(null);
   const [bannedUsers, setBannedUsers] = useState([]);
+  const [restrictedUsers, setRestrictedUsers] = useState([]);
   const [userBlocks, setUserBlocks] = useState([]);
   const [feedbackItems, setFeedbackItems] = useState([]);
   const [feedbackFilter, setFeedbackFilter] = useState('all');
@@ -104,12 +105,13 @@ export function AdminDashboardPage() {
     async (statusFilter = reportFilter, fbFilter = feedbackFilter) => {
       setRefreshing(true);
       try {
-        const [ov, an, rep, fb, ban, blk] = await Promise.all([
+        const [ov, an, rep, fb, ban, rst, blk] = await Promise.all([
           adminFetch('/api/admin/overview'),
           adminFetch('/api/admin/analytics'),
           adminFetch(`/api/admin/reports?status=${encodeURIComponent(statusFilter)}`),
           adminFetch(`/api/admin/feedback?status=${encodeURIComponent(fbFilter)}`),
           adminFetch('/api/admin/users/banned'),
+          adminFetch('/api/admin/users/restricted'),
           adminFetch('/api/admin/blocks'),
         ]);
 
@@ -138,6 +140,7 @@ export function AdminDashboardPage() {
         if (rep.ok) setReports(rep.data.reports || []);
         if (fb.ok) setFeedbackItems(fb.data.feedback || []);
         if (ban.ok) setBannedUsers(ban.data.users || []);
+        if (rst.ok) setRestrictedUsers(rst.data.users || []);
         if (blk.ok) setUserBlocks(blk.data.blocks || []);
       } finally {
         setRefreshing(false);
@@ -231,6 +234,19 @@ export function AdminDashboardPage() {
       await loadAll();
     } else {
       flash('error', res.data?.error || 'Could not unban user.');
+    }
+  }
+
+  async function handleUnrestrictUser(anonId) {
+    const res = await adminFetch(`/api/admin/users/${encodeURIComponent(anonId)}/unrestrict`, {
+      method: 'POST',
+      body: {},
+    });
+    if (res.ok) {
+      flash('ok', `Removed temporary restriction for ${anonId.slice(0, 8)}...`);
+      await loadAll();
+    } else {
+      flash('error', res.data?.error || 'Could not remove restriction.');
     }
   }
 
@@ -512,7 +528,7 @@ export function AdminDashboardPage() {
               {
                 label: 'Open Reports',
                 value: overview?.openReports ?? 0,
-                sub: `${overview?.bannedUsersCount ?? 0} banned`,
+                sub: `${overview?.bannedUsersCount ?? 0} banned · ${overview?.restrictedUsersCount ?? 0} restricted`,
               },
               {
                 label: 'New Feedback',
@@ -837,6 +853,62 @@ export function AdminDashboardPage() {
                 Ban User
               </button>
             </form>
+          </section>
+
+          <section className="hw-glass rounded-3xl p-5 sm:p-6 space-y-3">
+            <div>
+              <h2 className="text-base font-bold">
+                Temporarily Restricted Sessions ({restrictedUsers.length})
+              </h2>
+              <p className="text-xs hw-text-muted">
+                Users currently on a temporary moderation cooldown for repeated offensive messages.
+              </p>
+            </div>
+            {restrictedUsers.length === 0 ? (
+              <p className="text-sm hw-text-muted">No users are currently restricted.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {restrictedUsers.map((u) => {
+                  const minsLeft = Math.max(
+                    1,
+                    Math.ceil((new Date(u.restrictedUntil).getTime() - Date.now()) / 60000)
+                  );
+                  return (
+                    <div
+                      key={u.anonId}
+                      className="hw-surface-muted flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3.5 text-xs sm:text-sm"
+                    >
+                      <div>
+                        <div className="font-mono text-xs font-bold">{u.anonId}</div>
+                        <div className="text-xs hw-text-muted">
+                          Strikes: {u.moderationStrikes || 0} · ~{minsLeft} min left · Until{' '}
+                          {formatDateTime(u.restrictedUntil)}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleUnrestrictUser(u.anonId)}
+                          className="hw-btn-primary min-h-9 cursor-pointer rounded-full px-4 py-1.5 text-xs font-bold"
+                        >
+                          Remove Restriction
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleBanUser(u.anonId, 'Repeated moderation violations')
+                          }
+                          className="min-h-9 cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-semibold"
+                          style={{ borderColor: 'var(--hw-danger)', color: 'var(--hw-danger)' }}
+                        >
+                          Ban
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
           <section className="hw-glass rounded-3xl p-5 sm:p-6 space-y-3">
