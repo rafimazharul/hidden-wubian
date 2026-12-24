@@ -462,6 +462,28 @@ dialog.hw-dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 
+/* Messenger-style smooth 4-dot wave typing indicator (GPU transform + opacity only) */
+@keyframes hw-typing-wave {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-6px);
+    opacity: 1;
+  }
+}
+
+.hw-typing-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background-color: var(--hw-text-muted);
+  animation: hw-typing-wave 1.15s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

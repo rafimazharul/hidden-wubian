@@ -1736,9 +1736,17 @@ export function ChatPage() {
             ))}
 
             {partnerTyping && phase === 'chatting' && (
-              <div className="flex items-start">
-                <div className="hw-bubble-partner rounded-2xl px-3.5 py-2 text-xs italic hw-text-muted">
-                  {partnerName} is typing...
+              <div className="flex items-start" role="status" aria-live="polite">
+                <div className="hw-bubble-partner inline-flex items-center gap-1.5 rounded-[22px] rounded-bl-md px-4 py-3">
+                  <span className="visually-hidden">{partnerName} is typing</span>
+                  {[0, 1, 2, 3].map((dotIdx) => (
+                    <span
+                      key={dotIdx}
+                      aria-hidden="true"
+                      className="hw-typing-dot"
+                      style={{ animationDelay: `${dotIdx * 130}ms` }}
+                    />
+                  ))}
                 </div>
               </div>
             )}

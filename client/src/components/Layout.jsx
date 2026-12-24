@@ -14,8 +14,6 @@ export function Layout({ children }) {
     phase,
     chatMeta,
     partnerTyping,
-    socketConnected,
-    onlineCount,
     incomingInvites,
     emitWithAck,
     savePromptFriend,
@@ -110,9 +108,9 @@ export function Layout({ children }) {
               <BrandLogo size={32} />
             </span>
 
-            {/* Mobile (< md): shows "WUBian typing..." when partner is typing in active chat, otherwise BrandLogo with subtitle on 1 line + compact active count */}
-            <span className="inline-flex items-center gap-2 select-none md:hidden">
-              <BrandLogo size={30} showWordmark={false} />
+            {/* Mobile (< md): shows "WUBian typing..." when partner is typing in active chat, otherwise clean BrandLogo */}
+            <span className="inline-flex items-center gap-2.5 select-none md:hidden">
+              <BrandLogo size={32} showWordmark={false} />
               {isMobileActiveChat && partnerTyping ? (
                 <span
                   aria-live="polite"
@@ -125,28 +123,12 @@ export function Layout({ children }) {
                 </span>
               ) : (
                 <span className="flex flex-col leading-tight">
-                  <span className="text-[14.5px] font-bold tracking-tight whitespace-nowrap leading-tight">
+                  <span className="text-[15px] font-bold tracking-tight whitespace-nowrap leading-tight">
                     Hidden WUBian
                   </span>
-                  <span className="text-[9px] font-medium hw-text-muted whitespace-nowrap leading-tight">
+                  <span className="text-[9.5px] font-medium hw-text-muted whitespace-nowrap leading-tight">
                     Anonymous Campus Chat
                   </span>
-                  {socketConnected && (
-                    <span
-                      className="mt-1 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-semibold whitespace-nowrap leading-none"
-                      style={{
-                        borderColor: 'var(--hw-accent)',
-                        color: 'var(--hw-accent)',
-                      }}
-                    >
-                      <span
-                        className="h-1.5 w-1.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: 'var(--hw-accent)' }}
-                        aria-hidden="true"
-                      />
-                      <span>{onlineCount} active</span>
-                    </span>
-                  )}
                 </span>
               )}
             </span>
