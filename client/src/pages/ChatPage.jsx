@@ -251,7 +251,7 @@ export function ChatPage() {
       return;
     }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, partnerTyping]);
+  }, [messages.length, partnerTyping, partnerReconnecting, phase]);
 
   useEffect(() => {
     return () => {
@@ -652,6 +652,9 @@ export function ChatPage() {
         setModerationWarning(
           res.error || 'Message was blocked by our moderation filter and not delivered.'
         );
+      } else if (/not in an active chat|no longer exists/i.test(String(res.error || ''))) {
+        setPhase('ended');
+        setStatusBanner(`${partnerName} left or disconnected from the chat.`);
       } else {
         setInputError(res.error || 'Message could not be sent.');
         setDraft(pendingText);
@@ -1406,10 +1409,10 @@ export function ChatPage() {
             onScroll={handleMessagesScroll}
             role="log"
             aria-label="Saved chat messages (read-only)"
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 py-2 sm:px-2"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 py-2 sm:px-2"
           >
             {hasOlderMessages && (
-              <div className="flex justify-center">
+              <div className="mb-3 flex justify-center">
                 <button
                   type="button"
                   disabled={loadingOlderMessages}
@@ -1426,25 +1429,35 @@ export function ChatPage() {
                 No saved messages in this chat.
               </div>
             ) : (
-              messages.map((msg) => (
-                <ChatMessageRow
-                  key={msg.id}
-                  msg={msg}
-                  partnerName={
-                    viewingHistoryChat.partnerLabel ||
-                    (viewingHistoryChat.type === 'friend' ? 'Friend' : 'Stranger')
-                  }
-                  disabled
-                  isHighlighted={highlightedMsgId === msg.id}
-                  isSeen={false}
-                  pickerOpen={false}
-                  onOpenPicker={() => {}}
-                  onClosePicker={() => {}}
-                  onReply={() => {}}
-                  onReact={() => {}}
-                  onScrollToMessage={handleScrollToMessage}
-                />
-              ))
+              messages.map((msg, idx) => {
+                const prev = idx > 0 ? messages[idx - 1] : null;
+                const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+                const prevGap = prev ? Math.abs(Date.parse(msg.sentAt) - Date.parse(prev.sentAt)) : Infinity;
+                const nextGap = next ? Math.abs(Date.parse(next.sentAt) - Date.parse(msg.sentAt)) : Infinity;
+                const isGroupedWithPrev = Boolean(prev && prev.sender === msg.sender && prevGap <= 60000);
+                const showMeta = !next || next.sender !== msg.sender || nextGap > 60000;
+                return (
+                  <ChatMessageRow
+                    key={msg.id}
+                    msg={msg}
+                    partnerName={
+                      viewingHistoryChat.partnerLabel ||
+                      (viewingHistoryChat.type === 'friend' ? 'Friend' : 'Stranger')
+                    }
+                    disabled
+                    isHighlighted={highlightedMsgId === msg.id}
+                    isSeen={false}
+                    showMeta={showMeta}
+                    isGroupedWithPrev={isGroupedWithPrev}
+                    pickerOpen={false}
+                    onOpenPicker={() => {}}
+                    onClosePicker={() => {}}
+                    onReply={() => {}}
+                    onReact={() => {}}
+                    onScrollToMessage={handleScrollToMessage}
+                  />
+                );
+              })
             )}
             <div ref={messagesEndRef} />
           </div>
@@ -1687,10 +1700,10 @@ export function ChatPage() {
             role="log"
             aria-live="polite"
             aria-label="Chat messages"
-            className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pt-2 pb-2 sm:px-2"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pt-2 pb-2 sm:px-2"
           >
             {hasOlderMessages && (
-              <div className="flex justify-center">
+              <div className="mb-3 flex justify-center">
                 <button
                   type="button"
                   disabled={loadingOlderMessages}
@@ -1702,11 +1715,8 @@ export function ChatPage() {
               </div>
             )}
 
-            {statusBanner && (
-              <div
-                className="hw-glass mx-auto max-w-md rounded-2xl px-3.5 py-2 text-center text-xs font-medium"
-                style={partnerReconnecting ? { color: 'var(--hw-warm)' } : undefined}
-              >
+            {statusBanner && phase === 'chatting' && !partnerReconnecting && (
+              <div className="hw-glass mx-auto mb-3 max-w-md rounded-2xl px-3.5 py-2 text-center text-xs font-medium">
                 {statusBanner}
               </div>
             )}
@@ -1717,28 +1727,38 @@ export function ChatPage() {
               </div>
             )}
 
-            {messages.map((msg) => (
-              <ChatMessageRow
-                key={msg.id}
-                msg={msg}
-                partnerName={partnerName}
-                disabled={phase !== 'chatting'}
-                isHighlighted={highlightedMsgId === msg.id}
-                isSeen={msg.sender === 'me' && msg.id === partnerLastSeenMessageId}
-                pickerOpen={openPickerMsgId === msg.id}
-                onOpenPicker={(id) => setOpenPickerMsgId(id)}
-                onClosePicker={() => setOpenPickerMsgId(null)}
-                onReply={handleSelectReply}
-                onEdit={handleStartEdit}
-                onReact={handleReact}
-                onScrollToMessage={handleScrollToMessage}
-              />
-            ))}
+            {messages.map((msg, idx) => {
+              const prev = idx > 0 ? messages[idx - 1] : null;
+              const next = idx < messages.length - 1 ? messages[idx + 1] : null;
+              const prevGap = prev ? Math.abs(Date.parse(msg.sentAt) - Date.parse(prev.sentAt)) : Infinity;
+              const nextGap = next ? Math.abs(Date.parse(next.sentAt) - Date.parse(msg.sentAt)) : Infinity;
+              const isGroupedWithPrev = Boolean(prev && prev.sender === msg.sender && prevGap <= 60000);
+              const showMeta = !next || next.sender !== msg.sender || nextGap > 60000;
+              return (
+                <ChatMessageRow
+                  key={msg.id}
+                  msg={msg}
+                  partnerName={partnerName}
+                  disabled={phase !== 'chatting'}
+                  isHighlighted={highlightedMsgId === msg.id}
+                  isSeen={msg.sender === 'me' && msg.id === partnerLastSeenMessageId}
+                  showMeta={showMeta}
+                  isGroupedWithPrev={isGroupedWithPrev}
+                  pickerOpen={openPickerMsgId === msg.id}
+                  onOpenPicker={(id) => setOpenPickerMsgId(id)}
+                  onClosePicker={() => setOpenPickerMsgId(null)}
+                  onReply={handleSelectReply}
+                  onEdit={handleStartEdit}
+                  onReact={handleReact}
+                  onScrollToMessage={handleScrollToMessage}
+                />
+              );
+            })}
 
             {partnerTyping && phase === 'chatting' && (
-              <div className="flex items-start" role="status" aria-live="polite">
+              <div className="mt-2.5 flex items-start" role="status" aria-live="polite">
                 <div
-                  className="hw-bubble-partner inline-flex items-center gap-1 rounded-[18px] rounded-bl-md border px-2.5 py-2 sm:gap-1.5 sm:rounded-[22px] sm:px-3.5 sm:py-2.5"
+                  className="hw-bubble-partner inline-flex items-center gap-1.5 rounded-[18px] rounded-bl-md border px-3.5 py-2 sm:rounded-[22px] sm:px-4 sm:py-2.5"
                   style={{ borderColor: 'var(--hw-border)' }}
                 >
                   <span className="visually-hidden">{partnerName} is typing</span>
@@ -1751,6 +1771,35 @@ export function ChatPage() {
                     />
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Clear bottom red notice immediately when partner disconnects or leaves */}
+            {partnerReconnecting && phase === 'chatting' && (
+              <div
+                role="alert"
+                className="mx-auto mt-3 max-w-md rounded-2xl border px-3.5 py-2 text-center text-xs font-semibold"
+                style={{
+                  borderColor: 'var(--hw-danger)',
+                  color: 'var(--hw-danger)',
+                  backgroundColor: 'var(--hw-surface-muted)',
+                }}
+              >
+                {statusBanner || `${partnerName} disconnected. Waiting up to 30s to reconnect...`}
+              </div>
+            )}
+
+            {phase === 'ended' && (
+              <div
+                role="alert"
+                className="mx-auto mt-3 max-w-md rounded-2xl border px-3.5 py-2.5 text-center text-xs font-semibold"
+                style={{
+                  borderColor: 'var(--hw-danger)',
+                  color: 'var(--hw-danger)',
+                  backgroundColor: 'var(--hw-surface-muted)',
+                }}
+              >
+                {statusBanner || `${partnerName} left or disconnected from the chat.`}
               </div>
             )}
 

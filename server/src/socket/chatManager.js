@@ -179,6 +179,9 @@ export class ChatManager {
           })),
         });
       }
+    } else {
+      // Inform reconnecting client immediately if no active chat remains on the server
+      socket.emit('chat:no_active_session', {});
     }
   }
 

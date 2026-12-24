@@ -31,6 +31,8 @@ export function ChatMessageRow({
   disabled,
   isHighlighted,
   isSeen,
+  showMeta = true,
+  isGroupedWithPrev = false,
   pickerOpen,
   onOpenPicker,
   onClosePicker,
@@ -167,8 +169,8 @@ export function ChatMessageRow({
       ref={rowRef}
       id={`msg-${msg.id}`}
       className={`group relative flex flex-col ${isMe ? 'items-end' : 'items-start'} ${
-        isHighlighted ? 'hw-msg-highlight' : ''
-      }`}
+        isGroupedWithPrev ? 'mt-1' : 'mt-3 first:mt-0'
+      } ${isHighlighted ? 'hw-msg-highlight' : ''}`}
     >
       {/* Floating glass reaction & edit picker popup (flips below bubble near top so header never clips it) */}
       {pickerOpen && !disabled && (
@@ -376,22 +378,24 @@ export function ChatMessageRow({
         </div>
       )}
 
-      <span className="mt-0.5 inline-flex items-center gap-1 px-1.5 text-[11px] hw-text-muted">
-        <span>
-          {isMe ? 'You' : partnerName} · {formatTime(msg.sentAt)}
-          {msg.edited ? ' · Edited' : ''}
-        </span>
-        {isMe && isSeen && (
-          <span
-            className="inline-flex items-center gap-0.5 font-semibold"
-            style={{ color: 'var(--hw-accent)' }}
-          >
-            <span>·</span>
-            <CheckCheck size={12} aria-hidden="true" />
-            <span>Seen</span>
+      {(showMeta || (isMe && isSeen)) && (
+        <span className="mt-0.5 inline-flex items-center gap-1 px-1.5 text-[11px] hw-text-muted">
+          <span>
+            {isMe ? 'You' : partnerName} · {formatTime(msg.sentAt)}
+            {msg.edited ? ' · Edited' : ''}
           </span>
-        )}
-      </span>
+          {isMe && isSeen && (
+            <span
+              className="inline-flex items-center gap-0.5 font-semibold"
+              style={{ color: 'var(--hw-accent)' }}
+            >
+              <span>·</span>
+              <CheckCheck size={12} aria-hidden="true" />
+              <span>Seen</span>
+            </span>
+          )}
+        </span>
+      )}
     </div>
   );
 }

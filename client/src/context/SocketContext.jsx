@@ -53,6 +53,8 @@ export function SocketProvider({ children }) {
 
   // 'idle' | 'searching' | 'chatting' | 'ended'
   const [phase, setPhase] = useState('idle');
+  const phaseRef = useRef('idle');
+  phaseRef.current = phase;
   const [chatMeta, setChatMeta] = useState({
     chatId: null,
     type: 'random',
@@ -187,6 +189,18 @@ export function SocketProvider({ children }) {
       setPartnerLastSeenMessageId(null);
       setStatusBanner('');
       setInterestFallbackActive(false);
+    });
+
+    // If the client was chatting and reconnected after the chat ended or server restarted,
+    // immediately mark the chat ended instead of waiting for a failed send attempt.
+    socket.on('chat:no_active_session', () => {
+      if (phaseRef.current === 'chatting') {
+        setPhase('ended');
+        setPartnerTyping(false);
+        setPartnerReconnecting(false);
+        setSavePromptFriend(null);
+        setStatusBanner('Stranger disconnected or left the chat.');
+      }
     });
 
     socket.on('chat:matched', (payload) => {
