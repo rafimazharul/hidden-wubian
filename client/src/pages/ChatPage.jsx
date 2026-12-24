@@ -110,6 +110,7 @@ export function ChatPage() {
     friendStatus,
     partnerTyping,
     partnerReconnecting,
+    partnerRestricted,
     statusBanner,
     setStatusBanner,
     canSafetyAct,
@@ -251,7 +252,7 @@ export function ChatPage() {
       return;
     }
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages.length, partnerTyping, partnerReconnecting, phase]);
+  }, [messages.length, partnerTyping, partnerReconnecting, partnerRestricted, phase]);
 
   useEffect(() => {
     return () => {
@@ -1771,6 +1772,22 @@ export function ChatPage() {
                     />
                   ))}
                 </div>
+              </div>
+            )}
+
+            {/* Notice when partner is temporarily restricted from sending messages */}
+            {partnerRestricted && phase === 'chatting' && (
+              <div
+                role="status"
+                className="mx-auto mt-3 max-w-md rounded-2xl border px-3.5 py-2 text-center text-xs font-semibold"
+                style={{
+                  borderColor: 'var(--hw-warm)',
+                  color: 'var(--hw-warm)',
+                  backgroundColor: 'var(--hw-surface-muted)',
+                }}
+              >
+                {partnerName} is temporarily restricted from sending messages (~
+                {partnerRestricted.minutes} min) due to moderation rules.
               </div>
             )}
 

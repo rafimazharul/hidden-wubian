@@ -314,6 +314,22 @@ export function createSocketServer(
       ack?.({ ok: true });
     });
 
+    const notifyPartnerRestricted = (restrictedUntil, fallbackMinutes = null) => {
+      if (!restrictedUntil) return;
+      const activeSession = chatManager.getActiveSession(anonId);
+      if (!activeSession) return;
+      const partnerId = chatManager.getPartnerId(activeSession, anonId);
+      const mins =
+        typeof fallbackMinutes === 'number' && fallbackMinutes > 0
+          ? fallbackMinutes
+          : Math.max(1, Math.ceil((new Date(restrictedUntil).getTime() - Date.now()) / 60000));
+      chatManager.emitToUser(partnerId, 'chat:partner_restricted', {
+        chatId: activeSession.id,
+        restrictedUntil,
+        minutes: mins,
+      });
+    };
+
     socket.on('chat:message', async (payload, ack) => {
       if (!(await ensureAllowed(ack))) return;
       if (!checkEventRate('chat:message', ack)) return;
@@ -321,6 +337,7 @@ export function createSocketServer(
       const restriction = await getActiveRestriction(anonId);
       if (restriction.restricted) {
         const mins = Math.max(1, Math.ceil(restriction.remainingSeconds / 60));
+        notifyPartnerRestricted(restriction.restrictedUntil, mins);
         ack?.({
           ok: false,
           restricted: true,
@@ -339,6 +356,7 @@ export function createSocketServer(
       if (!result.ok) {
         if (result.moderated) {
           const violation = await recordModerationViolation(anonId);
+          notifyPartnerRestricted(violation.restrictedUntil);
           ack?.({
             ok: false,
             moderated: true,
@@ -361,6 +379,7 @@ export function createSocketServer(
       const restriction = await getActiveRestriction(anonId);
       if (restriction.restricted) {
         const mins = Math.max(1, Math.ceil(restriction.remainingSeconds / 60));
+        notifyPartnerRestricted(restriction.restrictedUntil, mins);
         ack?.({
           ok: false,
           restricted: true,
@@ -376,6 +395,7 @@ export function createSocketServer(
       if (!result.ok) {
         if (result.moderated) {
           const violation = await recordModerationViolation(anonId);
+          notifyPartnerRestricted(violation.restrictedUntil);
           ack?.({
             ok: false,
             moderated: true,

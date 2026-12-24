@@ -83,6 +83,7 @@ export function SocketProvider({ children }) {
   const [friendStatus, setFriendStatus] = useState('none');
   const [partnerTyping, setPartnerTyping] = useState(false);
   const [partnerReconnecting, setPartnerReconnecting] = useState(false);
+  const [partnerRestricted, setPartnerRestricted] = useState(null);
   const [statusBanner, setStatusBanner] = useState('');
   const [canSafetyAct, setCanSafetyAct] = useState(false);
   const [searchInterests, setSearchInterests] = useState([]);
@@ -170,6 +171,7 @@ export function SocketProvider({ children }) {
       setPhase('searching');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setPartnerRestricted(null);
       setPartnerLastSeenMessageId(null);
       setStatusBanner('');
       setCanSafetyAct(false);
@@ -186,6 +188,7 @@ export function SocketProvider({ children }) {
       setPhase('idle');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setPartnerRestricted(null);
       setPartnerLastSeenMessageId(null);
       setStatusBanner('');
       setInterestFallbackActive(false);
@@ -235,6 +238,7 @@ export function SocketProvider({ children }) {
       setFriendStatus(isFriend ? 'friends' : 'none');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setPartnerRestricted(null);
       setInterestFallbackActive(false);
       setCanSafetyAct(true);
       setInviteNotice('');
@@ -315,6 +319,7 @@ export function SocketProvider({ children }) {
       setFriendUnlocked(Boolean(payload?.friendUnlocked));
       setFriendStatus(payload?.friendStatus || (isFriend ? 'friends' : 'none'));
       setPartnerReconnecting(Boolean(payload?.partnerReconnecting));
+      setPartnerRestricted(null);
       setStatusBanner('Reconnected to your active chat.');
       setCanSafetyAct(true);
 
@@ -366,6 +371,7 @@ export function SocketProvider({ children }) {
       if (msg.friendUnlocked) setFriendUnlocked(true);
       if (msg.sender === 'partner') {
         setPartnerTyping(false);
+        setPartnerRestricted(null);
       }
     });
 
@@ -421,10 +427,19 @@ export function SocketProvider({ children }) {
       setStatusBanner('Your partner reconnected!');
     });
 
+    socket.on('chat:partner_restricted', ({ restrictedUntil, minutes }) => {
+      setPartnerTyping(false);
+      setPartnerRestricted({
+        until: restrictedUntil || null,
+        minutes: typeof minutes === 'number' && minutes > 0 ? minutes : 1,
+      });
+    });
+
     socket.on('chat:ended', ({ message, reason }) => {
       setPhase('ended');
       setPartnerTyping(false);
       setPartnerReconnecting(false);
+      setPartnerRestricted(null);
       setSavePromptFriend(null);
       setStatusBanner(message || 'Chat ended.');
       const endedKey = activeChatKeyRef.current;
@@ -738,6 +753,7 @@ export function SocketProvider({ children }) {
     friendStatus,
     partnerTyping,
     partnerReconnecting,
+    partnerRestricted,
     statusBanner,
     setStatusBanner,
     canSafetyAct,
