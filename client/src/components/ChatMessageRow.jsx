@@ -42,6 +42,8 @@ export function ChatMessageRow({
   const isMe = msg.sender === 'me';
   const [swipeOffset, setSwipeOffset] = useState(0);
   const [isSwiping, setIsSwiping] = useState(false);
+  const [placePickerBelow, setPlacePickerBelow] = useState(false);
+  const rowRef = useRef(null);
 
   const gestureRef = useRef({
     active: false,
@@ -65,6 +67,10 @@ export function ChatMessageRow({
     if (pickerOpen) {
       onClosePicker();
     } else {
+      // If the message is near the top of the screen (e.g. first message or scrolled to top),
+      // show the reaction/edit bar BELOW the bubble so it never gets clipped behind the header.
+      const rect = rowRef.current?.getBoundingClientRect();
+      setPlacePickerBelow(Boolean(rect && rect.top < 170));
       onOpenPicker(msg.id);
     }
   }
@@ -158,19 +164,20 @@ export function ChatMessageRow({
 
   return (
     <div
+      ref={rowRef}
       id={`msg-${msg.id}`}
       className={`group relative flex flex-col ${isMe ? 'items-end' : 'items-start'} ${
         isHighlighted ? 'hw-msg-highlight' : ''
       }`}
     >
-      {/* Floating glass reaction picker popup (blurs popup only, never the bubble) */}
+      {/* Floating glass reaction & edit picker popup (flips below bubble near top so header never clips it) */}
       {pickerOpen && !disabled && (
         <div
           role="toolbar"
           aria-label="React to message"
-          className={`hw-glass-popup hw-pop-in absolute -top-12 z-20 flex items-center gap-1 rounded-full px-2 py-1.5 ${
-            isMe ? 'right-1' : 'left-1'
-          }`}
+          className={`hw-glass-popup hw-pop-in absolute z-20 flex items-center gap-1 rounded-full px-2 py-1.5 ${
+            placePickerBelow ? 'top-full mt-1' : '-top-12'
+          } ${isMe ? 'right-1' : 'left-1'}`}
         >
           {REACTION_EMOJIS.map((emoji) => {
             const active = myReaction === emoji;

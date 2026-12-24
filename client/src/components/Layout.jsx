@@ -133,8 +133,11 @@ export function Layout({ children }) {
                   </span>
                   {socketConnected && (
                     <span
-                      className="mt-0.5 inline-flex items-center gap-1 text-[9px] font-semibold whitespace-nowrap leading-none"
-                      style={{ color: 'var(--hw-accent)' }}
+                      className="mt-1 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] font-semibold whitespace-nowrap leading-none"
+                      style={{
+                        borderColor: 'var(--hw-accent)',
+                        color: 'var(--hw-accent)',
+                      }}
                     >
                       <span
                         className="h-1.5 w-1.5 shrink-0 rounded-full"
