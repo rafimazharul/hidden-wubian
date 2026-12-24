@@ -100,7 +100,7 @@ export function Layout({ children }) {
       </div>
 
       {/* Sticky/Fixed iPhone Control Center glass header */}
-      <header className="hw-glass-header sticky top-0 z-30 shrink-0">
+      <header className="hw-glass-header sticky top-0 z-30 shrink-0 rounded-b-3xl md:rounded-b-none">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3">
           <Link to="/" className="min-w-0 no-underline" style={{ color: 'inherit' }}>
             {/* Desktop (md+): standard BrandLogo */}
