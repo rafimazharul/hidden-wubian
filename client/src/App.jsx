@@ -7,13 +7,17 @@ import { Layout } from './components/Layout.jsx';
 import { LandingPage } from './pages/LandingPage.jsx';
 import { AboutPage } from './pages/AboutPage.jsx';
 import { GatePage } from './pages/GatePage.jsx';
-import { ChatPage } from './pages/ChatPage.jsx';
-import { FriendsPage } from './pages/FriendsPage.jsx';
 import { FaqPage } from './pages/FaqPage.jsx';
 import { PrivacyPage } from './pages/PrivacyPage.jsx';
 import { NotFoundPage } from './pages/NotFoundPage.jsx';
 
-// Lazy-load hidden admin routes so public visitors download less JS (better Core Web Vitals)
+// Lazy-load heavy interactive & hidden admin routes so public SEO pages download minimal JS
+const ChatPage = lazy(() =>
+  import('./pages/ChatPage.jsx').then((m) => ({ default: m.ChatPage }))
+);
+const FriendsPage = lazy(() =>
+  import('./pages/FriendsPage.jsx').then((m) => ({ default: m.FriendsPage }))
+);
 const AdminLoginPage = lazy(() =>
   import('./pages/AdminLoginPage.jsx').then((m) => ({ default: m.AdminLoginPage }))
 );
@@ -39,8 +43,22 @@ export function AppRoutes() {
               <Route path="/" element={<LandingPage />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/gate" element={<GatePage />} />
-              <Route path="/chat" element={<ChatPage />} />
-              <Route path="/friends" element={<FriendsPage />} />
+              <Route
+                path="/chat"
+                element={
+                  <Suspense fallback={<RouteLoadingFallback />}>
+                    <ChatPage />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="/friends"
+                element={
+                  <Suspense fallback={<RouteLoadingFallback />}>
+                    <FriendsPage />
+                  </Suspense>
+                }
+              />
               <Route path="/faq" element={<FaqPage />} />
               <Route path="/rules" element={<FaqPage />} />
               <Route path="/privacy" element={<PrivacyPage />} />

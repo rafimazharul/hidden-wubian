@@ -149,7 +149,8 @@ export function createGateRouter({
         const isFinalStep = parsed.data.step === totalQuestions - 1;
         if (isFinalStep && parsed.data.isAdult !== true) {
           return res.status(400).json({
-            error: 'Please confirm that you are a university student and agree to the Community Rules.',
+            error:
+              'Please confirm that you are a university student and agree to the FAQ & Community Guidelines.',
           });
         }
 
@@ -227,7 +228,7 @@ export function createGateRouter({
       // Legacy single-question fallback
       if (parsed.data.isAdult !== true) {
         return res.status(400).json({
-          error: 'You must confirm that you agree to the Community Rules.',
+          error: 'You must confirm that you agree to the FAQ & Community Guidelines.',
         });
       }
 

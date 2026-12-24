@@ -167,7 +167,10 @@ export function AdminLoginPage() {
           <TurnstileWidget
             ref={turnstileRef}
             action="archive-login"
-            onToken={setTurnstileToken}
+            onToken={(token) => {
+              setTurnstileToken(token);
+              if (token && error) setError('');
+            }}
           />
 
           {error && (

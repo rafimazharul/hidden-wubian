@@ -61,6 +61,9 @@ async function start() {
     console.log(
       `[VOICE] TURN check: meteredConfigured=${Boolean(env.meteredDomain && env.meteredApiKey)}`
     );
+    console.log(
+      `[SECURITY] Turnstile check: turnstileConfigured=${Boolean(env.turnstileSecretKey)}`
+    );
   });
 
   let shuttingDown = false;

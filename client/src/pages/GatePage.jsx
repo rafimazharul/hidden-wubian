@@ -61,7 +61,9 @@ export function GatePage() {
     }
 
     if (isFinalStep && !isAdult) {
-      setError('Please confirm that you are a university student and agree to the Community Rules.');
+      setError(
+        'Please confirm that you are a university student and agree to the FAQ & Community Guidelines.'
+      );
       adultRef.current?.focus();
       return;
     }

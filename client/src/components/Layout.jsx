@@ -10,8 +10,17 @@ import { usePageMeta } from '../hooks/usePageMeta.js';
 
 export function Layout({ children }) {
   usePageMeta();
-  const { phase, incomingInvites, emitWithAck, savePromptFriend, respondSaveFriendChat } =
-    useSocket();
+  const {
+    phase,
+    chatMeta,
+    partnerTyping,
+    socketConnected,
+    onlineCount,
+    incomingInvites,
+    emitWithAck,
+    savePromptFriend,
+    respondSaveFriendChat,
+  } = useSocket();
   const navigate = useNavigate();
   const location = useLocation();
   const isChatRoute = location.pathname === '/chat';
@@ -95,8 +104,47 @@ export function Layout({ children }) {
       {/* Sticky/Fixed iPhone Control Center glass header */}
       <header className="hw-glass-header sticky top-0 z-30 shrink-0">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 sm:py-3">
-          <Link to="/" className="no-underline" style={{ color: 'inherit' }}>
-            <BrandLogo size={32} />
+          <Link to="/" className="min-w-0 no-underline" style={{ color: 'inherit' }}>
+            {/* Desktop (md+): standard BrandLogo */}
+            <span className="hidden md:inline-flex">
+              <BrandLogo size={32} />
+            </span>
+
+            {/* Mobile (< md): shows "WUBian typing..." when partner is typing in active chat, otherwise BrandLogo with compact active user count */}
+            <span className="inline-flex items-center gap-2.5 select-none md:hidden">
+              <BrandLogo size={32} showWordmark={false} />
+              {isMobileActiveChat && partnerTyping ? (
+                <span
+                  aria-live="polite"
+                  className="inline-flex items-center gap-1.5 text-[14px] font-bold tracking-tight whitespace-nowrap animate-pulse"
+                  style={{ color: 'var(--hw-accent)' }}
+                >
+                  {chatMeta?.type === 'friend' && chatMeta?.partnerLabel
+                    ? `${chatMeta.partnerLabel} typing...`
+                    : 'WUBian typing...'}
+                </span>
+              ) : (
+                <span className="flex flex-col leading-tight">
+                  <span className="text-[15px] font-bold tracking-tight whitespace-nowrap leading-tight">
+                    Hidden WUBian
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium hw-text-muted whitespace-nowrap leading-tight">
+                    {socketConnected ? (
+                      <>
+                        <span
+                          className="h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: 'var(--hw-accent)' }}
+                          aria-hidden="true"
+                        />
+                        <span>{onlineCount} active</span>
+                      </>
+                    ) : (
+                      <span>Anonymous Campus Chat</span>
+                    )}
+                  </span>
+                </span>
+              )}
+            </span>
           </Link>
 
           {/* On mobile during active chat, ChatPage portals ONLY Add Friend icon, Voice & Hamburger here */}
